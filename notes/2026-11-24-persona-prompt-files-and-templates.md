@@ -68,6 +68,12 @@ containing the one word `al`.
 
 Recommended: B. Step 2 does not depend on the answer; step 3 does.
 
+**Decided 2026-11-24: B for now.** The owner sees it as temporary. To do
+later: once main is safe without it (main's hub knows a `template` field,
+so the state.json drift can't crash it, and the settings editor can set
+it), move the link into state.json (option A) and remove the
+`personas/<folder>/template` file code.
+
 ### One function builds the prompt
 
 - A new small file, `persona_prompts.py`, has one function that returns a
