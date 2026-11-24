@@ -33,6 +33,13 @@ STATE_FILE = Path.home() / ".config" / "persona" / "state.json"
 # (see persona_model_lists.py).
 MODEL_LIST_DIR = Path.home() / ".local" / "share" / "persona" / "model_lists"
 
+# A persona's prompt can live in a file you edit, in the repo: one folder
+# per persona, named for its display name in lower case (Sal's is "sal"),
+# holding PROMPT_FILE_NAME. Without a file, state.json's system_prompt is
+# used. See persona_prompts.py.
+PERSONAS_DIR     = Path(__file__).parent / "personas"
+PROMPT_FILE_NAME = "prompt.md"
+
 # One JSON file per provider: what each of its models cost at the last
 # startup check, in dollars per token (see persona_prices.py).
 PRICE_DIR = Path.home() / ".local" / "share" / "persona" / "prices"

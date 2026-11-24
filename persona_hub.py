@@ -47,6 +47,7 @@ import persona_backstage
 import persona_data_window
 import persona_memory_window
 import persona_memory
+import persona_prompts
 import persona_text_filter
 
 load_dotenv()   # API keys from .env (mem0's, for persona_memory.py)
@@ -346,7 +347,7 @@ async def startup_event():
                 await client.post(f"{LLM_URL}/v1/chat/completions", timeout=60.0, json={
                     "provider":      persona.provider,
                     "model":         persona.model,
-                    "system_prompt": persona.system_prompt,
+                    "system_prompt": persona_prompt(active_name),
                     "messages":      [{"role": "user", "content": "warmup"}],
                 })
             print("LLM warmup complete.")
@@ -386,6 +387,26 @@ def display_name(persona_name: str) -> str:
         return "Sal"
 
     return persona_name.capitalize()
+
+
+def persona_prompt(persona_name: str) -> str:
+    """
+    This persona's system prompt, before memories and overheard exchanges
+    are added: its personas/<name>/prompt.md file if it has one, else the
+    text in state.json (see persona_prompts.py). A file that can't be used
+    is reported in hub.log and the Trace tab.
+    """
+    persona = state.personas[persona_name]
+    folder  = display_name(persona_name).lower()
+
+    text, problems = persona_prompts.base_prompt(persona, folder)
+
+    for problem in problems:
+        line = display_name(persona_name) + ": " + problem
+        print(line)
+        emit("log", line, error=True)
+
+    return text
 
 
 def emit_persona_turn(persona_name: str, text: str, provider: str, model: str, voice: str) -> None:
@@ -1366,7 +1387,7 @@ def think(req: ThinkRequest):
     """Send text directly to the active persona's LLM. No dispatch, no speech."""
     persona = state.personas[state.active_persona]
     messages = [{"role": "user", "content": req.text}]
-    return {"text": llm(persona, persona.system_prompt, messages)}
+    return {"text": llm(persona, persona_prompt(state.active_persona), messages)}
 
 
 @app.post("/memory/mem0/{setting}")
@@ -1897,7 +1918,7 @@ def converse(req: ThinkRequest):
             # With mem0 on, the memories closest to the input join the system
             # prompt. Echo never calls a model, so it has no use for them.
             use_mem0      = MEM0_ON and persona.provider != "echo"
-            system_prompt = persona.system_prompt
+            system_prompt = persona_prompt(pname)
 
             if use_mem0:
                 search_text   = persona_memory.without_name(req.text, persona.wake_words)
