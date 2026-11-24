@@ -40,6 +40,14 @@ MODEL_LIST_DIR = Path.home() / ".local" / "share" / "persona" / "model_lists"
 PERSONAS_DIR     = Path(__file__).parent / "personas"
 PROMPT_FILE_NAME = "prompt.md"
 
+# A persona built from a template has a file of this name in its folder,
+# holding the template's folder name (e.g. "al"). The template's prompt
+# comes first, then the persona's own. A template is only a folder with a
+# prompt file; it has no entry in state.json. Temporary: this link moves
+# into state.json once main can carry the field (see
+# notes/2026-11-24-persona-prompt-files-and-templates.md).
+TEMPLATE_FILE_NAME = "template"
+
 # One JSON file per provider: what each of its models cost at the last
 # startup check, in dollars per token (see persona_prices.py).
 PRICE_DIR = Path.home() / ".local" / "share" / "persona" / "prices"

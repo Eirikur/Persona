@@ -6,24 +6,99 @@ one, <folder> being its display name in lower case (Sal's is "sal").
 Without a file, the system_prompt in state.json is used, as before, so
 personas can move over to files one at a time.
 
-The file is read on every reply, so a saved edit is used by the next one,
-with no restart.
+A persona can be built from a template: its folder then holds a file
+named "template" with the template's folder name in it (e.g. "al"). The
+template's prompt comes first, then a blank line, then the persona's own.
+One level only: a template's own "template" file is not followed.
+
+The files are read on every reply, so a saved edit is used by the next
+one, with no restart.
 
 The text built here is never stored on the persona. save() writes the
-whole persona into state.json, and the file's text must not end up there.
+whole persona into state.json, and the files' text must not end up there.
 """
 
 from pathlib import Path
 
-from persona_schemas import PERSONAS_DIR, PROMPT_FILE_NAME, Persona
+from persona_schemas import PERSONAS_DIR, PROMPT_FILE_NAME, TEMPLATE_FILE_NAME, Persona
 
 
-# ─── Prompt Files ─────────────────────────────────────────────────────────────
+# ─── Reading Files ────────────────────────────────────────────────────────────
 
-def prompt_file(folder: str) -> Path:
-    """Where the prompt file for this persona folder is (it may not exist)."""
-    return PERSONAS_DIR / folder / PROMPT_FILE_NAME
+def read_text(path: Path) -> tuple[str, str]:
+    """
+    Read a small text file and return (text, problem), the text with
+    surrounding blank space removed. A missing file gives ("", ""); the
+    caller decides whether that matters. A file that can't be read gives
+    ("", a sentence saying why).
+    """
+    if not path.exists():
+        return "", ""
 
+    try:
+        return path.read_text(encoding="utf-8").strip(), ""
+    except OSError as error:
+        return "", "can't read " + str(path) + " (" + str(error) + ")"
+
+
+# ─── The Persona's Own Prompt ─────────────────────────────────────────────────
+
+def own_prompt(persona: Persona, folder: str) -> tuple[str, list[str]]:
+    """
+    The persona's own prompt and any problems: its prompt.md if it has
+    one, else state.json's text. An empty or unreadable file falls back to
+    state.json's text, with a problem saying so.
+    """
+    path          = PERSONAS_DIR / folder / PROMPT_FILE_NAME
+    text, problem = read_text(path)
+
+    if problem:
+        return persona.system_prompt, [problem + ", using state.json's prompt"]
+
+    if not path.exists():
+        return persona.system_prompt, []
+
+    if not text:
+        return persona.system_prompt, [str(path) + " is empty, using state.json's prompt"]
+
+    return text, []
+
+
+# ─── Templates ────────────────────────────────────────────────────────────────
+
+def template_prompt(folder: str) -> tuple[str, list[str]]:
+    """
+    The prompt of the template this persona is built from, and any
+    problems. ("", []) when the persona has no template file. When the
+    template is named but its prompt can't be used, the text is "" and a
+    problem says why, so the persona answers with its own prompt alone.
+    """
+    link_path         = PERSONAS_DIR / folder / TEMPLATE_FILE_NAME
+    template, problem = read_text(link_path)
+
+    if problem:
+        return "", [problem + ", no template used"]
+
+    if not template:
+        return "", []
+
+    template = template.lower()
+    if template == folder:
+        return "", [str(link_path) + " names its own folder, no template used"]
+
+    prompt_path   = PERSONAS_DIR / template / PROMPT_FILE_NAME
+    text, problem = read_text(prompt_path)
+
+    if problem:
+        return "", [problem + ", no template used"]
+
+    if not text:
+        return "", ["template " + template + " has no prompt in " + str(prompt_path) + ", no template used"]
+
+    return text, []
+
+
+# ─── The Whole Prompt ─────────────────────────────────────────────────────────
 
 def base_prompt(persona: Persona, folder: str) -> tuple[str, list[str]]:
     """
@@ -31,23 +106,15 @@ def base_prompt(persona: Persona, folder: str) -> tuple[str, list[str]]:
     exchanges, plus a list of problems worth reporting (empty when all is
     well). folder is the persona's display name in lower case.
 
-    No file: state.json's text, no problem. A file that can't be read, or
-    is empty: state.json's text, and a problem saying so.
+    The template's prompt, if any, comes first, then a blank line, then the
+    persona's own.
     """
-    problems = []
-    path     = prompt_file(folder)
+    own,      own_problems      = own_prompt(persona, folder)
+    template, template_problems = template_prompt(folder)
 
-    if not path.exists():
-        return persona.system_prompt, problems
+    problems = own_problems + template_problems
 
-    try:
-        text = path.read_text(encoding="utf-8").strip()
-    except OSError as error:
-        problems.append("can't read " + str(path) + " (" + str(error) + "), using state.json's prompt")
-        return persona.system_prompt, problems
+    if not template:
+        return own, problems
 
-    if not text:
-        problems.append(str(path) + " is empty, using state.json's prompt")
-        return persona.system_prompt, problems
-
-    return text, problems
+    return template + "\n\n" + own, problems
