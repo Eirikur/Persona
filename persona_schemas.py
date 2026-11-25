@@ -41,8 +41,8 @@ PERSONAS_DIR     = Path(__file__).parent / "personas"
 PROMPT_FILE_NAME = "prompt.md"
 
 # A persona built from a template has a file of this name in its folder,
-# holding the template's folder name (e.g. "al"). The template's prompt
-# comes first, then the persona's own. A template is only a folder with a
+# holding the template's folder name (e.g. "al"). The persona's own prompt
+# comes first, then the template's. A template is only a folder with a
 # prompt file; it has no entry in state.json. Temporary: this link moves
 # into state.json once main can carry the field (see
 # notes/2026-11-24-persona-prompt-files-and-templates.md).

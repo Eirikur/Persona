@@ -41,9 +41,10 @@ with the owner on 2026-11-24. Nothing built yet when this was written.
 - A template is only a folder with a prompt file: `personas/al/prompt.md`.
   It has no entry in state.json, so it can't be loaded, can't show in the
   roster, and has no voice. Al is the first template.
-- A persona built from a template gets the template's prompt first, then a
-  blank line, then its own prompt file. The prompt adds on; it does not
-  replace.
+- A persona built from a template gets its own prompt first (identity:
+  name, sex, expertise), then a blank line, then the template's prompt
+  (shared: how to talk). The prompt adds on; it does not replace.
+  (First built template-first; the owner asked for identity first.)
 - One level only: a template can't name a template of its own.
 - In this build a template carries only a prompt. Inheriting other fields
   (voice, provider, tools) waits for the settings editor.
@@ -118,3 +119,21 @@ it), move the link into state.json (option A) and remove the
 - mem0 per circle (5), overhearing respecting circles (7), mem0 on/off per
   persona (8).
 - Field inheritance for templates, with the settings editor.
+
+## Where it stopped (2026-11-24, evening)
+
+- Steps 1-4 built and committed on `persona-files` (not merged, not pushed).
+- Files: `personas/al/prompt.md` (shared: voice assistant, general
+  researcher, short spoken replies), `personas/sal/` (prompt.md: Salice,
+  female, PhD in Library Science; template: al), `personas/hal/`
+  (prompt.md: Hal, male, systems and networking expert; template: al).
+- Order: the persona's own prompt first, then Al's. Owner checked both in
+  Backstage: "This seems to be working."
+- Tested: no files (prompts unchanged), Sal's file with a marker word
+  (she said it), template named but Al missing (red Trace/hub.log line,
+  Sal answered on her own prompt), Al present, identity-first order.
+- Owner wants to test more later before merging.
+- Known gaps, not in this build: Hal has no tools in state.json (Sal has
+  news_read and research), so he can't look things up; mem0 is shared by
+  all personas (circles ideas 5 and 8); the template link moves into
+  state.json later (see "Decided" above).

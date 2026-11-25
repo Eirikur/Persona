@@ -8,7 +8,8 @@ personas can move over to files one at a time.
 
 A persona can be built from a template: its folder then holds a file
 named "template" with the template's folder name in it (e.g. "al"). The
-template's prompt comes first, then a blank line, then the persona's own.
+persona's own prompt comes first (who it is), then a blank line, then the
+template's (what it shares with the others built from it).
 One level only: a template's own "template" file is not followed.
 
 The files are read on every reply, so a saved edit is used by the next
@@ -106,8 +107,8 @@ def base_prompt(persona: Persona, folder: str) -> tuple[str, list[str]]:
     exchanges, plus a list of problems worth reporting (empty when all is
     well). folder is the persona's display name in lower case.
 
-    The template's prompt, if any, comes first, then a blank line, then the
-    persona's own.
+    The persona's own prompt comes first, so it says who it is before
+    anything else, then a blank line, then the template's prompt, if any.
     """
     own,      own_problems      = own_prompt(persona, folder)
     template, template_problems = template_prompt(folder)
@@ -117,4 +118,4 @@ def base_prompt(persona: Persona, folder: str) -> tuple[str, list[str]]:
     if not template:
         return own, problems
 
-    return template + "\n\n" + own, problems
+    return own + "\n\n" + template, problems
