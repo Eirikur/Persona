@@ -62,6 +62,35 @@ When a device is plugged in but missing from the sound settings:
 5. `pactl get-default-source` — make sure the default isn't a `.monitor`.
 
 
+## Speech output needs a Hugging Face login
+
+Not a device problem, but it was the last thing keeping Sal silent.
+
+- pocket-tts clones each persona's voice from a sample. Its voice-cloning
+  weights (`kyutai/pocket-tts`, about 210 MB) are gated: they download
+  only for a logged-in account that has accepted the terms. Without a
+  login, every reply fails in speech output with "We could not download
+  the weights for the model with voice cloning", and the hub logs a 500
+  from `/speak`. The chat text still arrives, so it looks like an audio
+  problem when it isn't.
+- Signing in on the Hugging Face website is not enough. A token file must
+  exist at `$HF_HOME/token`, and the service's `HF_HOME` is `~/AImodels/`.
+- `uvx hf auth login` offers "Log in with your browser". It shows a code
+  to enter at https://hf.co/oauth/device, then waits. **The token is
+  written by that waiting terminal command, not by the website**, so keep
+  the terminal open until it prints "Login successful". The first try
+  today failed because of this: the browser said "your device has been
+  authorized" but no token was ever saved.
+- The browser login's token renews itself, which suits a service that
+  runs unattended.
+- Don't run the login from Claude Code's `!` prompt: it has no real
+  terminal for the questions.
+- After logging in, restart speech output; it only fetches the weights at
+  startup.
+- `persona_install_units.sh` now checks for the token file and prints
+  these steps when it's missing.
+
+
 ## Design: preferred microphones and outputs (owner, 2026-11-29)
 
 - A **preferred microphone list**, in order. Persona uses the first one
