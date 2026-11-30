@@ -17,7 +17,7 @@ from persona_schemas import MODEL_LIST_DIR
 
 # ─── Configuration ────────────────────────────────────────────────────────────
 
-MAX_SPOKEN_MODELS = 3   # more new models than this: name a few, count the rest
+MAX_SPOKEN_MODELS = 8   # more new models than this: name a few, count the rest
 
 
 # ─── Load & Save ──────────────────────────────────────────────────────────────
