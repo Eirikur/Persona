@@ -16,7 +16,11 @@ else
     echo "Installing ReSpeaker udev rule (needs sudo)..."
     echo "$RESPEAKER_RULE_LINE" | sudo tee "$RESPEAKER_RULE_FILE" > /dev/null
     sudo udevadm control --reload-rules
-    sudo udevadm trigger
+
+    # Re-announce only the ReSpeaker. A bare "udevadm trigger" re-announces
+    # every device on the machine, which left WirePlumber unable to see
+    # the ReSpeaker's sound card (notes/2026-11-29-audio-devices.md).
+    sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=2886
     echo "Installed. Unplug and replug the ReSpeaker for the new permissions to take effect."
 fi
 
