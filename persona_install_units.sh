@@ -89,6 +89,38 @@ if [ "$NEEDS_RELOAD" -eq 1 ]; then
 fi
 
 
+# ─── Hugging Face login: Sal's cloned voice ──────────────────────────────────
+
+# Speech output (pocket-tts) clones each persona's voice from an audio
+# sample. The voice-cloning weights are gated on Hugging Face: they only
+# download for a logged-in account that has accepted the model's terms.
+# Without a login, speech output fails on every reply with "We could not
+# download the weights for the model with voice cloning".
+#
+# The login needs the user's own account, so this only checks and explains.
+# HF_TOKEN_DIR must match HF_HOME in systemd/user/persona-speech-out.service.
+
+HF_TOKEN_DIR="$HOME/AImodels"
+
+if [ -f "$HF_TOKEN_DIR/token" ]; then
+    echo "Hugging Face login found."
+else
+    echo
+    echo "Warning: not logged in to Hugging Face on this machine."
+    echo "Speech output can't use the personas' cloned voices until you are."
+    echo "Signing in on the website is not enough -- a token file is needed:"
+    echo "  1. Accept the terms at https://huggingface.co/kyutai/pocket-tts"
+    echo "  2. In an ordinary terminal window, run:"
+    echo "       HF_HOME=$HF_TOKEN_DIR uvx hf auth login"
+    echo "     and choose \"Log in with your browser\", or choose \"Paste an"
+    echo "     access token\" and paste a Read token made at"
+    echo "     https://huggingface.co/settings/tokens"
+    echo "  3. Check it worked:  HF_HOME=$HF_TOKEN_DIR uvx hf auth whoami"
+    echo "  4. Then: systemctl --user restart persona-speech-out.service"
+    echo
+fi
+
+
 # ─── System setup: udev rule, LED ring ───────────────────────────────────────
 
 # persona_install.sh asks for sudo the first time, for the udev rule.
