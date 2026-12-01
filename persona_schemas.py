@@ -197,7 +197,7 @@ LOG_PROMPTS = False
 # the memories closest to each new message are added to the system prompt.
 # The API key is MEM0_API_KEY in .env.
 MEM0_URL            = "https://api.mem0.ai"
-MEM0_USER_ID        = "eirikur"   # whose memories these are; every persona shares them
+MEM0_USER_ID        = "eirikur"   # the owner's memories, shared by every persona; a persona's own are under its name
 MEM0_TOP_K          = 5           # most memories added to one prompt
 MEM0_MIN_SCORE      = 0.12        # weaker matches are shown in the Memory window but kept out of the prompt
 MEM0_SEARCH_TIMEOUT = 3.0         # seconds; the reply waits for this, so keep it short

@@ -314,12 +314,17 @@ def memories_block(hits: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def mem0_save(text: str, reply: str) -> dict:
+def mem0_save(text: str, reply: str, agent_id: str) -> dict:
     """
     Hand one exchange to mem0, which decides on its own what (if anything)
     to remember from it. mem0 answers at once with "PENDING" and an event
     id, and does the work over the next few seconds; mem0_follow() waits
     for its decision.
+
+    agent_id names the persona who replied, e.g. "sal". mem0 files what
+    the owner said under MEM0_USER_ID (shared by every persona) and what
+    the persona said under agent_id (that persona's own). One memory never
+    carries both.
 
     Returns {"event_id": "" if none, "error": "" or what went wrong}.
     """
@@ -331,7 +336,8 @@ def mem0_save(text: str, reply: str) -> dict:
             {"role": "user",      "content": text},
             {"role": "assistant", "content": reply},
         ],
-        "user_id": MEM0_USER_ID,
+        "user_id":  MEM0_USER_ID,
+        "agent_id": agent_id,
     }
 
     started = time.time()

@@ -1436,7 +1436,11 @@ def save_to_mem0(persona_name: str, text: str, reply: str) -> None:
         "decisions": [],
         "seconds":   0.0,
     }
-    save.update(persona_memory.mem0_save(text, reply))
+    # The persona's mem0 ID is its display name in lower case, the same
+    # rule as its prompt folder: Sal is "sal", not her state.json key.
+    agent_id = display_name(persona_name).lower()
+
+    save.update(persona_memory.mem0_save(text, reply, agent_id))
 
     if save["error"]:
         save["status"] = "FAILED"
