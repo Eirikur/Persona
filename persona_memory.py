@@ -172,6 +172,28 @@ def mem0_headers() -> dict:
     return {"Authorization": "Token " + mem0_key()}
 
 
+def mem0_problem_text(problem: Exception) -> str:
+    """
+    Words for what went wrong with a mem0 request, for the log and the
+    Memory window. When mem0 refused the request, its reply usually says
+    why in an "error" field, in a plain sentence ("Adding memories on the
+    free plan needs your own LLM key ..."). That sentence is used when
+    there is one; otherwise the bare error, e.g. "429 Too Many Requests".
+    """
+    text = type(problem).__name__ + " " + str(problem)
+
+    if isinstance(problem, httpx.HTTPStatusError):
+        try:
+            said = problem.response.json().get("error", "")
+        except Exception:
+            said = ""
+
+        if said:
+            text = "mem0 says: " + said + " (" + str(problem.response.status_code) + ")"
+
+    return text
+
+
 def mem0_search(text: str) -> dict:
     """
     Ask mem0 for the stored memories closest to this text, best match first.
@@ -225,7 +247,7 @@ def mem0_search(text: str) -> dict:
             search["hits"].append(hit)
 
     except Exception as problem:
-        search["error"] = type(problem).__name__ + " " + str(problem)
+        search["error"] = mem0_problem_text(problem)
 
     search["seconds"] = round(time.time() - started, 2)
 
@@ -319,7 +341,7 @@ def mem0_save(text: str, reply: str) -> dict:
                             headers=mem0_headers(), timeout=MEM0_ADD_TIMEOUT)
         answer.raise_for_status()
     except Exception as problem:
-        error = type(problem).__name__ + " " + str(problem)
+        error = mem0_problem_text(problem)
         print("mem0 save failed: " + error)
         return {"event_id": "", "error": error}
 
@@ -360,7 +382,7 @@ def mem0_follow(event_id: str) -> dict:
             answer.raise_for_status()
             event = answer.json()
         except Exception as problem:
-            outcome["error"] = type(problem).__name__ + " " + str(problem)
+            outcome["error"] = mem0_problem_text(problem)
             time.sleep(MEM0_EVENT_POLL)
             continue
 
@@ -444,7 +466,7 @@ def mem0_list_all() -> dict:
             pages = pages + 1
 
     except Exception as problem:
-        listing["error"] = type(problem).__name__ + " " + str(problem)
+        listing["error"] = mem0_problem_text(problem)
 
     if url and not listing["error"]:
         listing["error"] = "stopped after " + str(MEM0_LIST_MAX_PAGES) + " pages; some memories not shown"

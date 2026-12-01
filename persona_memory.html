@@ -336,7 +336,9 @@
     body.appendChild(taggedLine('owner', record.said.trim()));
     body.appendChild(taggedLine(record.persona, record.reply.trim()));
 
-    body.appendChild(piece('div', 'label', 'mem0 decided'));
+    // A save mem0 refused was never decided on, so the label says so.
+    const label = record.error ? 'mem0 failed' : 'mem0 decided';
+    body.appendChild(piece('div', 'label', label));
 
     if (record.error) {
       body.appendChild(piece('div', 'line error', record.error));
