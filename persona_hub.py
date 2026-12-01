@@ -1423,6 +1423,14 @@ def show_memory_record(kind: str, persona_name: str, details: dict) -> dict:
     return record
 
 
+def mem0_agent_id(persona_name: str) -> str:
+    """
+    The persona's own ID in mem0: its display name in lower case, the same
+    rule as its prompt folder. Sal is "sal", not her state.json key.
+    """
+    return display_name(persona_name).lower()
+
+
 def save_to_mem0(persona_name: str, text: str, reply: str) -> None:
     """
     Hand one exchange to mem0, then follow it until mem0 has decided what
@@ -1436,11 +1444,7 @@ def save_to_mem0(persona_name: str, text: str, reply: str) -> None:
         "decisions": [],
         "seconds":   0.0,
     }
-    # The persona's mem0 ID is its display name in lower case, the same
-    # rule as its prompt folder: Sal is "sal", not her state.json key.
-    agent_id = display_name(persona_name).lower()
-
-    save.update(persona_memory.mem0_save(text, reply, agent_id))
+    save.update(persona_memory.mem0_save(text, reply, mem0_agent_id(persona_name)))
 
     if save["error"]:
         save["status"] = "FAILED"
@@ -1926,7 +1930,7 @@ def converse(req: ThinkRequest):
 
             if use_mem0:
                 search_text   = persona_memory.without_name(req.text, persona.wake_words)
-                search        = persona_memory.mem0_search(search_text)
+                search        = persona_memory.mem0_search(search_text, mem0_agent_id(pname))
                 system_prompt = system_prompt + persona_memory.memories_block(search["hits"])
                 show_memory_record("search", pname, search)
 

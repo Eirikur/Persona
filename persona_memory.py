@@ -194,10 +194,14 @@ def mem0_problem_text(problem: Exception) -> str:
     return text
 
 
-def mem0_search(text: str) -> dict:
+def mem0_search(text: str, agent_id: str) -> dict:
     """
     Ask mem0 for the stored memories closest to this text, best match first.
     Each hit and its score also goes to the hub log.
+
+    Two layers are searched: the owner's memories (MEM0_USER_ID, shared by
+    every persona) and this persona's own (agent_id, e.g. "sal"). Other
+    personas' own memories are not seen.
 
     Returns what happened, for the reply and for the Memory window:
 
@@ -221,9 +225,13 @@ def mem0_search(text: str) -> dict:
         print("mem0 search " + search["error"])
         return search
 
+    # A memory carries user_id or agent_id, never both, so the two layers
+    # are joined with OR. (AND would match nothing.)
+    both_layers = {"OR": [{"user_id": MEM0_USER_ID}, {"agent_id": agent_id}]}
+
     request = {
         "query":   text,
-        "filters": {"user_id": MEM0_USER_ID},
+        "filters": both_layers,
         "top_k":   MEM0_TOP_K,
     }
 
@@ -424,9 +432,10 @@ def mem0_follow(event_id: str) -> dict:
 
 def mem0_list_all() -> dict:
     """
-    Every memory mem0 holds for MEM0_USER_ID, for the Memory window's "All
-    memories" view. Read-only. mem0 sends them a page at a time; each page
-    names the next one, up to MEM0_LIST_MAX_PAGES pages.
+    Every memory mem0 holds, for the Memory window's "All memories" view:
+    the owner's (MEM0_USER_ID) and every persona's own (any agent_id).
+    Read-only. mem0 sends them a page at a time; each page names the next
+    one, up to MEM0_LIST_MAX_PAGES pages.
 
     Returns:
 
@@ -444,7 +453,10 @@ def mem0_list_all() -> dict:
         listing["error"] = "no MEM0_API_KEY in .env"
         return listing
 
-    request = {"filters": {"user_id": MEM0_USER_ID}}
+    # "*" matches any agent_id that is set, so every persona's layer is listed.
+    all_layers = {"OR": [{"user_id": MEM0_USER_ID}, {"agent_id": "*"}]}
+
+    request = {"filters": all_layers}
     url     = MEM0_URL + "/v3/memories/?page_size=" + str(MEM0_LIST_PAGE_SIZE)
     pages   = 0
     started = time.time()
