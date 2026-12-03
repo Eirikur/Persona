@@ -5,9 +5,15 @@
 # --setup NAME starts Persona from a saved setup (made by saying
 # "system persist NAME"). The current state.json is kept first as
 # state-before-setup.json, so nothing is lost.
+#
+# On a text-only machine (installed with --no-speech) the speech services
+# are never started, with or without --no-voice.
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 CONFIG_DIR="$HOME/.config/persona"
+
+# Made by persona_install_units.sh --no-speech
+NO_SPEECH_FILE="$CONFIG_DIR/no-speech"
 
 NO_VOICE=0
 SETUP=""
@@ -65,7 +71,9 @@ fi
 systemctl --user restart persona-llm.service
 systemctl --user restart persona-hub.service
 
-if [ "$NO_VOICE" -eq 0 ]; then
+if [ -f "$NO_SPEECH_FILE" ]; then
+    echo "Text only: speech is not installed on this machine."
+elif [ "$NO_VOICE" -eq 0 ]; then
     systemctl --user restart persona-speech-out.service
     systemctl --user restart persona-speech-in.service
     systemctl --user restart persona-led-ring.service

@@ -36,8 +36,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from persona_schemas import (
-    CONVERSATION_TIMEOUT, DEFAULT_MODELS, LOG_PROMPTS, PRESET_VOICES,
-    PROVIDER_NAMES, QUIET_REQUESTS,
+    CONVERSATION_TIMEOUT, DEFAULT_MODELS, LOG_PROMPTS, NO_SPEECH_FILE,
+    PRESET_VOICES, PROVIDER_NAMES, QUIET_REQUESTS,
     REPLY_WAIT, REPLY_WAIT_DEEP, RESEARCH_DEEP_PHRASES, RESEARCH_PRESETS,
     SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name, load, save,
     save_roster, save_setup,
@@ -87,6 +87,9 @@ PORT              = 8400
 LLM_URL           = "http://127.0.0.1:8401"
 SPEECH_OUTPUT_URL = "http://127.0.0.1:8402"
 SPEECH_INPUT_URL  = "http://127.0.0.1:8403"
+
+# False on a text-only machine (see NO_SPEECH_FILE). Read once at startup.
+SPEECH_INSTALLED = not NO_SPEECH_FILE.exists()
 
 # A recording that starts within this long after a persona stops talking
 # still counts as hearing the persona: the last word may still be leaving
@@ -609,7 +612,12 @@ def speak(response_text: str, voice_prompt: str) -> None:
     If the service is down, dies mid-reply (it has been killed for running
     out of memory), or times out, say so in the log and carry on: the reply
     stays on screen and the caller still finishes its turn.
+
+    On a text-only machine there is nothing to call, so do nothing.
     """
+    if not SPEECH_INSTALLED:
+        return
+
     try:
         httpx.post(f"{SPEECH_OUTPUT_URL}/speak", timeout=120.0, json={
             "text":         response_text,
@@ -735,7 +743,9 @@ def check_providers() -> None:
     """
     wait_until(lambda: answers_http(LLM_URL + "/docs"), PROVIDER_CHECK_WAIT)
     wait_until(lambda: len(event_queues) > 0, PROVIDER_CHECK_WAIT)
-    wait_until(lambda: answers_http(SPEECH_OUTPUT_URL + "/docs"), PROVIDER_CHECK_WAIT)
+
+    if SPEECH_INSTALLED:
+        wait_until(lambda: answers_http(SPEECH_OUTPUT_URL + "/docs"), PROVIDER_CHECK_WAIT)
 
     try:
         # Up to 10 s per model list and 10 s per price list, one provider
@@ -964,7 +974,8 @@ def stop_speaking(normalized: str) -> None:
     if dropped:
         print(f"stop: dropped {dropped} held input(s)")
 
-    httpx.post(f"{SPEECH_OUTPUT_URL}/stop", timeout=5.0)
+    if SPEECH_INSTALLED:
+        httpx.post(f"{SPEECH_OUTPUT_URL}/stop", timeout=5.0)
 
     if "be quiet" in " ".join(plain_words(normalized)):
         MODE = "named"
@@ -1834,7 +1845,8 @@ async def save_font(persona_name: str, request: Request, name: str = ""):
 @app.post("/stop")
 def stop():
     """Interrupt current speech output."""
-    httpx.post(f"{SPEECH_OUTPUT_URL}/stop", timeout=5.0).raise_for_status()
+    if SPEECH_INSTALLED:
+        httpx.post(f"{SPEECH_OUTPUT_URL}/stop", timeout=5.0).raise_for_status()
 
     return {"ok": True}
 

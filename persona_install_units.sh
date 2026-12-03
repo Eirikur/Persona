@@ -7,9 +7,15 @@
 # Meant to be merged into persona_install.sh later. Until then, run this
 # one instead; it calls persona_install.sh itself.
 #
-# Usage: ./persona_install_units.sh [--no-start]
+# Usage: ./persona_install_units.sh [--no-start] [--no-speech | --speech]
 #
-# --no-start installs everything but doesn't start the services.
+# --no-start   installs everything but doesn't start the services.
+# --no-speech  makes this a text-only machine: the speech services and the
+#              LED ring are not installed, and persona_start.sh and the hub
+#              leave speech alone from then on.
+# --speech     undoes --no-speech.
+#
+# The speech choice is remembered, so later runs don't need the option.
 
 
 # ─── Settings ────────────────────────────────────────────────────────────────
@@ -22,9 +28,34 @@ UNIT_INSTALL_DIR="$HOME/.config/systemd/user"
 # It is replaced by wherever this checkout actually lives.
 REPO_PATH_IN_UNITS="/home/eh/Proj/Persona"
 
+# The units that only a machine with speech needs.
+SPEECH_UNITS="persona-speech-out.service persona-speech-in.service persona-led-ring.service"
+
+# This file existing is what makes a machine text only. The hub
+# (persona_schemas.py) and persona_start.sh look for the same file.
+CONFIG_DIR="$HOME/.config/persona"
+NO_SPEECH_FILE="$CONFIG_DIR/no-speech"
+
+mkdir -p "$CONFIG_DIR"
+
 NO_START=0
-if [ "$1" = "--no-start" ]; then
-    NO_START=1
+for option in "$@"; do
+    case "$option" in
+        --no-start)   NO_START=1 ;;
+        --no-speech)  touch "$NO_SPEECH_FILE" ;;
+        --speech)     rm -f "$NO_SPEECH_FILE" ;;
+        *)
+            echo "Unknown option: $option"
+            exit 1
+            ;;
+    esac
+done
+
+if [ -f "$NO_SPEECH_FILE" ]; then
+    SPEECH=0
+    echo "Text only: not installing speech (use --speech to change that)."
+else
+    SPEECH=1
 fi
 
 
@@ -59,9 +90,13 @@ fi
 # Each unit is installed with the repo path replaced by this checkout's
 # path, and only rewritten when the installed copy differs.
 #
-# persona.target is the exception: it is installed only when missing,
-# because persona_install.sh adds the LED ring to its Wants= line
-# afterwards. Overwriting it on every run would undo that each time.
+# persona.target is the exception: it is installed only when missing (or
+# when it was left without speech by --no-speech), because persona_install.sh
+# adds the LED ring to its Wants= line afterwards. Overwriting it on every
+# run would undo that each time.
+#
+# On a text-only machine the speech units are skipped, any installed
+# earlier are stopped and removed, and persona.target doesn't list them.
 
 mkdir -p "$UNIT_INSTALL_DIR"
 
@@ -73,7 +108,17 @@ for source_file in "$UNIT_SOURCE_DIR"/*.service "$UNIT_SOURCE_DIR"/*.target; do
 
     desired_unit="$(sed "s|$REPO_PATH_IN_UNITS|$DIR|g" "$source_file")"
 
-    if [ "$unit_name" = "persona.target" ] && [ -f "$installed_file" ]; then
+    if [ "$SPEECH" -eq 0 ]; then
+        if [[ " $SPEECH_UNITS " == *" $unit_name "* ]]; then
+            continue
+        fi
+
+        for speech_unit in $SPEECH_UNITS; do
+            desired_unit="${desired_unit// $speech_unit/}"
+        done
+    fi
+
+    if [ "$SPEECH" -eq 1 ] && [ "$unit_name" = "persona.target" ] && grep -qs "persona-speech-out.service" "$installed_file"; then
         echo "$unit_name already installed."
     elif [ "$(cat "$installed_file" 2>/dev/null)" = "$desired_unit" ]; then
         echo "$unit_name already installed."
@@ -83,6 +128,17 @@ for source_file in "$UNIT_SOURCE_DIR"/*.service "$UNIT_SOURCE_DIR"/*.target; do
         NEEDS_RELOAD=1
     fi
 done
+
+if [ "$SPEECH" -eq 0 ]; then
+    for speech_unit in $SPEECH_UNITS; do
+        if [ -f "$UNIT_INSTALL_DIR/$speech_unit" ]; then
+            echo "Removing $speech_unit..."
+            systemctl --user stop "$speech_unit"
+            rm "$UNIT_INSTALL_DIR/$speech_unit"
+            NEEDS_RELOAD=1
+        fi
+    done
+fi
 
 if [ "$NEEDS_RELOAD" -eq 1 ]; then
     systemctl --user daemon-reload
@@ -102,7 +158,9 @@ fi
 
 HF_TOKEN_DIR="$HOME/AImodels"
 
-if [ -f "$HF_TOKEN_DIR/token" ]; then
+if [ "$SPEECH" -eq 0 ]; then
+    echo "Skipping the Hugging Face login: only speech needs it."
+elif [ -f "$HF_TOKEN_DIR/token" ]; then
     echo "Hugging Face login found."
 else
     echo
@@ -123,9 +181,12 @@ fi
 
 # ─── System setup: udev rule, LED ring ───────────────────────────────────────
 
-# persona_install.sh asks for sudo the first time, for the udev rule.
+# persona_install.sh asks for sudo the first time, for the udev rule. All of
+# it is for the ReSpeaker microphone, so a text-only machine skips it.
 
-"$DIR/persona_install.sh"
+if [ "$SPEECH" -eq 1 ]; then
+    "$DIR/persona_install.sh"
+fi
 
 
 # ─── First start: text only ──────────────────────────────────────────────────
@@ -148,4 +209,7 @@ systemctl --user --no-pager list-units 'persona-*'
 echo
 echo "The first start is slow: uv is building each service's environment."
 echo "Watch it with:  tail -f $DIR/logs/hub.log $DIR/logs/llm.log"
-echo "When that looks healthy, run ./persona_start.sh for the full stack."
+
+if [ "$SPEECH" -eq 1 ]; then
+    echo "When that looks healthy, run ./persona_start.sh for the full stack."
+fi

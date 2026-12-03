@@ -29,6 +29,13 @@ from pathlib import Path
 
 STATE_FILE = Path.home() / ".config" / "persona" / "state.json"
 
+# When this file exists, this machine is text only: the speech services are
+# not installed, and the hub does not call them. persona_install_units.sh
+# makes it (--no-speech) and removes it (--speech). It is kept apart from
+# state.json because it describes the machine, not the personas, and
+# starting from a saved setup replaces state.json.
+NO_SPEECH_FILE = Path.home() / ".config" / "persona" / "no-speech"
+
 # One JSON file per provider: the models it offered at the last startup check
 # (see persona_model_lists.py).
 MODEL_LIST_DIR = Path.home() / ".local" / "share" / "persona" / "model_lists"
