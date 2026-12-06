@@ -36,6 +36,12 @@ STATE_FILE = Path.home() / ".config" / "persona" / "state.json"
 # starting from a saved setup replaces state.json.
 NO_SPEECH_FILE = Path.home() / ".config" / "persona" / "no-speech"
 
+# Pop-up alerts (see persona_popup.py): the open ones and the last week's
+# answered ones, kept apart from state.json because they are events, not
+# settings. The log keeps one line per alert event, forever.
+ALERTS_FILE = Path.home() / ".config" / "persona" / "alerts.json"
+ALERTS_LOG  = Path(__file__).parent / "logs" / "alerts.log"
+
 # One JSON file per provider: the models it offered at the last startup check
 # (see persona_model_lists.py).
 MODEL_LIST_DIR = Path.home() / ".local" / "share" / "persona" / "model_lists"
