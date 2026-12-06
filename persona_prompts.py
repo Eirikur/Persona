@@ -128,8 +128,9 @@ def time_line() -> str:
     """
     One sentence giving the date and time, for the end of a persona's
     prompt, e.g. "The current local time is Sunday, December 6, 2026,
-    3:03 PM EST." It starts with a blank line, so it can be added straight
-    onto the end of a prompt.
+    3:03 PM EST.", followed by a sentence telling the persona to say only
+    the part it is asked for. It starts with a blank line, so it can be
+    added straight onto the end of a prompt.
 
     Written to be read aloud, to the minute. The weekday is spelled out
     because models are poor at working it out from a date.
@@ -148,4 +149,7 @@ def time_line() -> str:
     date_part = f"{weekday}, {month} {now.day}, {now.year}"
     time_part = f"{hour}:{now.minute:02d} {am_pm} {zone}"
 
-    return "\n\nThe current local time is " + date_part + ", " + time_part + "."
+    told_how = "Say only the part you are asked for, the way a person would."
+
+    return ("\n\nThe current local time is " + date_part + ", " + time_part + ". "
+            + told_how)
