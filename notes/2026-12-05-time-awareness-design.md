@@ -38,6 +38,34 @@ This note is a design discussion; it does not authorize implementation.
    repeat; how to say that is still open.)
 
 
+## 2026-12-06 — step 1 built, and the order from here
+
+- **Built:** every persona gets the date and time at the end of its
+  prompt (033d17f, 0c9318a). **No per-persona setting** after all: the
+  owner sees it as a feature of the harness, not of a persona (this
+  replaces the off switch in decision 1). Format, from
+  persona_prompts.time_line(): "The current local time is Sunday,
+  December 6, 2026, 4:10 PM EST. Say only the part you are asked for, the
+  way a person would." Human-readable, not the Unix epoch: models can't
+  turn epoch numbers into dates reliably, and the weekday is spelled out
+  because models get it wrong from a date alone.
+- Tried live: Sal gave the right time and day. Before the second
+  sentence she read out the whole date when asked the time.
+- Only /converse gets the line; /think (direct model call) does not.
+- "In two days" needs no calculator: the date is enough for short spans.
+  The timer tool will take a relative delay and the hub does the math.
+- Known gap until timers exist: asked to remind, Sal may promise to and
+  then do nothing.
+
+**Owner's order (2026-12-06):**
+1. Finish step 1 (this entry).
+2. A general-purpose pop-up the persona controls. Default window title
+   "Alert from Sal" (short persona name); the persona can set its own.
+3. Timers, designed with future tools/actions in mind. When a timer
+   fires, the persona first gets a chance to check, from general
+   knowledge and memory, whether the alert still needs acting on.
+
+
 ## Undecided ideas
 
 - **Two kinds of alert:** persona-only (a wake-up prompt the user never
