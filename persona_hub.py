@@ -47,6 +47,7 @@ import persona_backstage
 import persona_data_window
 import persona_memory_window
 import persona_memory
+import persona_popup
 import persona_prompts
 import persona_text_filter
 
@@ -338,6 +339,9 @@ async def startup_event():
 
     start_tailing(emit_log_line)
 
+    # Pop-up alerts kept from before the restart (see persona_popup.py).
+    persona_popup.load()
+
     threading.Thread(target=check_providers, daemon=True).start()
 
     # Warmup the active persona's LLM to avoid first-turn latency (e.g. Ollama loading)
@@ -471,6 +475,10 @@ def chat_window_focused() -> bool:
         persona_backstage.BACKSTAGE_WINDOW_TITLE,
         persona_memory_window.MEMORY_WINDOW_TITLE,
     )
+
+    # An alert window ("Alert from Sal") counts too.
+    if name.startswith(persona_popup.ALERT_WINDOW_PREFIX):
+        return True
 
     return name == CHAT_WINDOW_TITLE or name in side_windows
 
@@ -1336,6 +1344,17 @@ class Turn(BaseModel):
     cost:     float | None = None   # dollars; None when the price isn't known
 
 
+class PopupRequest(BaseModel):
+    persona: str                  # display name of the persona sending it, e.g. "Sal"
+    message: str
+    title:   str = ""             # the alert's own heading; the window title stays "Alert from Sal"
+    buttons: list[str] = []       # none given = just "Okay"
+
+
+class PopupAnswer(BaseModel):
+    button: str   # the label of the button the owner pressed
+
+
 @app.get("/state")
 def get_state():
     """Report current mode, the loaded roster, and the active persona's provider/model."""
@@ -1498,6 +1517,62 @@ def memory_record(record_id: int):
         raise HTTPException(status_code=404, detail="no such memory record")
 
     return record
+
+
+# ─── Pop-up Alerts ────────────────────────────────────────────────────────────
+
+def alert_notice(alert: dict) -> str:
+    """One line for the Trace tab about an alert, e.g. "Sal sent alert 3: Turtles!"."""
+    heading = alert["title"] or alert["message"]
+
+    if alert["state"] == "answered":
+        return alert["persona"] + "'s alert " + str(alert["id"]) + " answered: " + alert["answer"]
+
+    return alert["persona"] + " sent alert " + str(alert["id"]) + ": " + heading
+
+
+@app.post("/popup")
+def popup(req: PopupRequest):
+    """
+    A persona's alert for the owner: kept and saved, a desktop
+    notification sent, and the persona's alert window brought forward.
+    Returns at once, without waiting for the window: the persona's reply
+    may be waiting on this call (see persona_popup.py).
+    """
+    alert = persona_popup.add_alert(req.persona, req.title, req.message, req.buttons)
+
+    persona_popup.notify(alert)
+    emit("popup", alert_notice(alert), persona=alert["persona"], error=False)
+
+    threading.Thread(target=persona_popup.show_window,
+                     args=(alert["persona"], CHAT_WINDOW_TITLE), daemon=True).start()
+
+    return alert
+
+
+@app.get("/popup/{persona}")
+def popup_open(persona: str):
+    """This persona's open alerts, newest first, for its alert window."""
+    return persona_popup.open_alerts(persona)
+
+
+@app.post("/popup/answer/{alert_id}")
+def popup_answer(alert_id: int, req: PopupAnswer):
+    """
+    The owner pressed one of an alert's buttons. The alert is marked
+    answered; when the persona has no open alerts left, its window closes.
+    404 if the alert isn't open, or the button isn't one of its own.
+    """
+    alert = persona_popup.answer_alert(alert_id, req.button)
+    if alert is None:
+        raise HTTPException(status_code=404, detail="no such open alert, or no such button")
+
+    emit("popup", alert_notice(alert), persona=alert["persona"], error=False)
+
+    if not persona_popup.open_alerts(alert["persona"]):
+        persona_popup.close_window(alert["persona"])
+
+    return alert
 
 
 @app.post("/research/{depth}")

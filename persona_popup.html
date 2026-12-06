@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Alert</title>
+
+<script>
+  // ─── Window Title ──────────────────────────────────────────────────────────
+  // Set first, before anything draws: the hub finds this window by its
+  // title, "Alert from Sal", which must match window_title() in
+  // persona_popup.py. The persona's name comes from the address,
+  // persona_popup.html?persona=Sal.
+  const persona = new URLSearchParams(location.search).get('persona') || '';
+  document.title = 'Alert from ' + persona;
+</script>
+
+<style>
+  /* ─── Fonts and Colors (same as persona_memory.html) ───────────────────── */
+
+  @font-face {
+    font-family: 'Lucida Casual';
+    src: url('fonts/lucida-casual.ttf') format('truetype');
+    font-weight: 400; font-style: normal;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:          #1E2B35;
+    --surface:     #2A3C48;
+    --border:      #304454;
+    --text:        #C4CDD5;
+    --text-muted:  #607080;
+    --text-info:   #8FA0AE;
+    --accent:      #b8956a;
+    --font-ui:     'Lucida Casual', 'Lucida Sans', sans-serif;
+    --radius:      10px;
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+
+  /* ─── Header ───────────────────────────────────────────────────────────── */
+
+  header {
+    position: sticky;
+    top: 0;
+    padding: 12px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+
+  /* ─── Alert Cards ──────────────────────────────────────────────────────── */
+
+  #alerts {
+    padding: 16px 20px;
+  }
+
+  #empty {
+    color: var(--text-muted);
+  }
+
+  .alert {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin-bottom: 16px;
+  }
+
+  .alert-title {
+    color: var(--accent);
+    font-size: 19px;
+    margin-bottom: 6px;
+  }
+
+  .alert-message {
+    font-size: 19px;
+    white-space: pre-wrap;
+  }
+
+  .alert-sent {
+    color: var(--text-info);
+    font-size: 12px;
+    margin-top: 8px;
+  }
+
+  .alert-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .alert-buttons button {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    font-family: var(--font-ui);
+    font-size: 15px;
+    padding: 6px 18px;
+    cursor: pointer;
+  }
+
+  .alert-buttons button:hover {
+    background: var(--accent);
+    color: var(--bg);
+  }
+</style>
+</head>
+
+<body>
+
+<header id="heading"></header>
+
+<div id="alerts">
+  <p id="empty">No open alerts.</p>
+</div>
+
+<script>
+  // ─── Drawing the Alerts ────────────────────────────────────────────────────
+
+  document.getElementById('heading').textContent = document.title;
+
+
+  // One card: the persona's title (if any), the message, when it was sent,
+  // and the persona's buttons along the bottom.
+  function alertCard(alert) {
+    const card = document.createElement('div');
+    card.className = 'alert';
+
+    if (alert.title) {
+      const title = document.createElement('div');
+      title.className = 'alert-title';
+      title.textContent = alert.title;
+      card.appendChild(title);
+    }
+
+    const message = document.createElement('div');
+    message.className = 'alert-message';
+    message.textContent = alert.message;
+    card.appendChild(message);
+
+    const sent = document.createElement('div');
+    sent.className = 'alert-sent';
+    sent.textContent = 'Sent ' + alert.sent_text;
+    card.appendChild(sent);
+
+    const buttons = document.createElement('div');
+    buttons.className = 'alert-buttons';
+    for (const label of alert.buttons) {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.onclick = () => answer(alert.id, label);
+      buttons.appendChild(button);
+    }
+    card.appendChild(buttons);
+
+    return card;
+  }
+
+
+  // Fetch this persona's open alerts and draw them, newest first.
+  async function loadAlerts() {
+    const response = await fetch('/popup/' + encodeURIComponent(persona));
+    const alerts   = await response.json();
+
+    const list = document.getElementById('alerts');
+    list.replaceChildren();
+
+    if (alerts.length === 0) {
+      const empty = document.createElement('p');
+      empty.id = 'empty';
+      empty.textContent = 'No open alerts.';
+      list.appendChild(empty);
+      return;
+    }
+
+    for (const alert of alerts) {
+      list.appendChild(alertCard(alert));
+    }
+  }
+
+
+  // ─── Answering ─────────────────────────────────────────────────────────────
+
+  // Tell the hub which button was pressed. The hub closes the window once
+  // this persona has no open alerts left.
+  async function answer(id, label) {
+    await fetch('/popup/answer/' + id, {
+      method:  'POST',
+      headers: {'Content-Type': 'application/json'},
+      body:    JSON.stringify({button: label}),
+    });
+
+    loadAlerts();
+  }
+
+
+  // ─── Listening ─────────────────────────────────────────────────────────────
+
+  // Redraw on any "popup" notice about this persona; everything else on the
+  // stream is for the other windows. Closing this window never shuts
+  // Persona down.
+  const events = new EventSource('/events');
+
+  events.onopen = () => {
+    loadAlerts();
+  };
+
+  events.onmessage = e => {
+    const data = JSON.parse(e.data);
+
+    if (data.type === 'popup' && data.persona === persona) {
+      loadAlerts();
+    }
+  };
+</script>
+
+</body>
+</html>
