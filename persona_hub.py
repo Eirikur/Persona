@@ -316,6 +316,10 @@ MODE           = "named"   # "named" = wake-word required, "open" = always liste
 IN_CONVERSATION_WITH = []     # named mode: personas the owner is talking with, [] = nobody
 conversation_timer   = None   # threading.Timer that ends the conversation, or None
 replying             = False  # True while /converse has personas thinking or talking
+
+# Held while personas reply, so replies take turns: an alert answer that
+# arrives while Sal is talking waits until she has finished.
+reply_lock = threading.Lock()
 MUTED          = False     # True = ignore voice input; typed input still goes through
 MEM0_ON        = False     # True = mem0 picks memories for each prompt (Settings tab box)
 RESEARCH_DEPTH = "auto"    # research depth from the Settings tab; "auto" = the persona chooses
@@ -394,6 +398,15 @@ def display_name(persona_name: str) -> str:
         return "Sal"
 
     return persona_name.capitalize()
+
+
+def persona_key(shown_name: str) -> str | None:
+    """The internal key for a display name, e.g. "default" for "Sal"; None if no persona has that name."""
+    for persona_name in state.personas:
+        if display_name(persona_name) == shown_name:
+            return persona_name
+
+    return None
 
 
 def persona_prompt(persona_name: str) -> str:
@@ -1561,6 +1574,8 @@ def popup_answer(alert_id: int, req: PopupAnswer):
     """
     The owner pressed one of an alert's buttons. The alert is marked
     answered; when the persona has no open alerts left, its window closes.
+    Then the persona hears the answer and replies, in the background, so
+    the window doesn't wait for it.
     404 if the alert isn't open, or the button isn't one of its own.
     """
     alert = persona_popup.answer_alert(alert_id, req.button)
@@ -1571,6 +1586,8 @@ def popup_answer(alert_id: int, req: PopupAnswer):
 
     if not persona_popup.open_alerts(alert["persona"]):
         persona_popup.close_window(alert["persona"])
+
+    threading.Thread(target=deliver_alert_answer, args=(alert,), daemon=True).start()
 
     return alert
 
@@ -2039,6 +2056,59 @@ def reply_as(pname: str, text: str) -> str:
     return response
 
 
+def deliver_to_persona(pname: str, shown: str, text: str) -> None:
+    """
+    Input for one persona only, from the hub rather than the owner's
+    speech or typing: no wake words, named mode or mute. Used for the
+    owner's answers to alerts; timers will use it too.
+
+    The persona comes into the room if it isn't there, and a conversation
+    with it starts, as if the owner had named it. The chat shows shown as
+    the owner's bubble; the persona gets text, which may say more. Waits
+    its turn if personas are already replying.
+    """
+    global replying
+
+    if pname not in state.loaded_personas:
+        load_persona(pname)
+
+    start_conversation(pname)
+
+    emit("user_turn", shown, speaker="you")
+
+    with reply_lock:
+        replying = True
+
+        try:
+            reply_as(pname, text)
+        finally:
+            replying = False
+            restart_conversation_clock()
+
+    speech_finished()
+
+
+def deliver_alert_answer(alert: dict) -> None:
+    """
+    Tell the persona which button the owner pressed on its alert, as if
+    the owner had said the word. The chat shows just the word; the persona
+    also hears which alert it answers, since it may have several open.
+    """
+    pname = persona_key(alert["persona"])
+    if pname is None:
+        print("alert " + str(alert["id"]) + ": no persona named " + alert["persona"])
+        return
+
+    about = alert["message"]
+    if alert["title"]:
+        about = alert["title"] + ": " + alert["message"]
+
+    text = (alert["answer"] + " (my answer to your alert, sent " + alert["sent_text"]
+            + ": \"" + about + "\")")
+
+    deliver_to_persona(pname, alert["answer"], text)
+
+
 @app.post("/converse")
 def converse(req: ThinkRequest):
     """
@@ -2070,15 +2140,16 @@ def converse(req: ThinkRequest):
     # While the personas think and talk, the conversation's clock waits
     # (see conversation_clock_ran_out). It starts again once they are done,
     # even if a reply failed.
-    replying = True
+    with reply_lock:
+        replying = True
 
-    try:
-        for pname in to_respond:
-            response = reply_as(pname, req.text)
-            responses.append(response)
-    finally:
-        replying = False
-        restart_conversation_clock()
+        try:
+            for pname in to_respond:
+                response = reply_as(pname, req.text)
+                responses.append(response)
+        finally:
+            replying = False
+            restart_conversation_clock()
 
     total_duration = time.time() - start_time
     print(f"Total converse cycle: {total_duration:.2f}s")

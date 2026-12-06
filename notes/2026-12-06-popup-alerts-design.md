@@ -88,6 +88,24 @@ Keep a phone reminder as backup for appointments that matter.
   same hub-to-persona turn the button answers use.
 
 
+## Where it stopped (2026-12-06, evening)
+
+Built and tried live by the owner, on branch `time-awareness` (pushed,
+not merged; owner wants it kept on the branch for now):
+- Step 1: the alert store, alerts.json + logs/alerts.log, the hub routes
+  and the "Alert from Sal" window. Buttons answer and remove cards; the
+  window closes when the last one is answered.
+- Step 2: a button press reaches the persona as if the owner said the
+  word. reply_as() holds one persona's whole reply (moved out of
+  converse(), unchanged); deliver_to_persona() is the second door
+  (joins the room, starts a conversation, waits on reply_lock).
+  Tested with alerts sent by curl, posing as Sal.
+
+Next: step 3, the `popup` tool, so a persona sends alerts herself; then
+step 4, missed alerts at startup and the 5-minute re-announce. Then
+timers (step 3 of the time-awareness note).
+
+
 ## Build order (one commit each, test the hub alone first)
 
 1. Alert store (persona_popup.py) + alerts.json + alerts.log, the hub
