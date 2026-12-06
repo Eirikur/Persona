@@ -78,7 +78,7 @@ has been rejected here before; do not produce it.
   `persona_schemas.py`; `persona_hub.py` should read as flow logic only.
 - If a construct would look unusual in a tutorial, don't use it.
 
-## Direction (see claude.txt and persona_new.py for the owner's notes)
+## Direction (see persona_new.py for the owner's notes)
 
 - Planned: a habitat/room object that owns the loaded personas. Input arriving
   in the room goes to every persona present; each persona (or the room) decides
