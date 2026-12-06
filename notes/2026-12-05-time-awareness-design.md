@@ -59,7 +59,8 @@ This note is a design discussion; it does not authorize implementation.
 
 **Owner's order (2026-12-06):**
 1. Finish step 1 (this entry).
-2. A general-purpose pop-up the persona controls. Default window title
+2. A general-purpose pop-up the persona controls (designed in
+   notes/2026-12-06-popup-alerts-design.md). Default window title
    "Alert from Sal" (short persona name); the persona can set its own.
 3. Timers, designed with future tools/actions in mind. When a timer
    fires, the persona first gets a chance to check, from general
