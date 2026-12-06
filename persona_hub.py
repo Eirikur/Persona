@@ -1967,6 +1967,78 @@ def shutdown():
     return {"ok": True}
 
 
+def reply_as(pname: str, text: str) -> str:
+    """
+    One persona's whole reply to one input: replay of its earlier
+    exchanges, mem0 memories, what it overheard and the time in its
+    prompt; the model call; then remembering, overhearing, saving to mem0
+    and speaking. Returns the reply text ("" if the model said nothing).
+    Who replies is decided before this, by dispatch() or by a delivery
+    straight to one persona.
+    """
+    persona = state.personas[pname]
+
+    emit("inference", "")
+
+    # The persona hears its earlier exchanges again, then the new input.
+    messages = persona_memory.messages_for(pname, text)
+    print(f"[{pname}] replaying {len(messages) - 1} earlier messages")
+
+    # With mem0 on, the memories closest to the input join the system
+    # prompt. Echo never calls a model, so it has no use for them.
+    use_mem0      = MEM0_ON and persona.provider != "echo"
+    system_prompt = persona_prompt(pname)
+
+    if use_mem0:
+        search_text   = persona_memory.without_name(text, persona.wake_words)
+        search        = persona_memory.mem0_search(search_text, mem0_agent_id(pname))
+        system_prompt = system_prompt + persona_memory.memories_block(search["hits"])
+        show_memory_record("search", pname, search)
+
+    # What this persona overheard others say goes last.
+    overheard_count = persona_memory.overheard_kept(pname)
+    if overheard_count:
+        print(f"[{pname}] overheard {overheard_count} exchange(s)")
+        system_prompt = system_prompt + persona_memory.overheard_block(pname)
+
+    # Every persona knows the date and time; it's part of the harness.
+    # It goes at the very end, so the unchanging start of the prompt
+    # can still be cached by remote providers.
+    system_prompt = system_prompt + persona_prompts.time_line()
+
+    depth = research_depth_for(text)
+    if depth != "auto":
+        print(f"[{pname}] research depth for this reply: {depth}")
+
+    # Time LLM inference
+    llm_start = time.time()
+    response = llm(persona, system_prompt, messages, depth)
+    llm_duration = time.time() - llm_start
+
+    persona_memory.remember_exchange(pname, text, response)
+
+    # Everyone else in the room overhears the exchange.
+    # Each one gets a line in hub.log and the Trace tab.
+    listeners = [name for name in state.loaded_personas if name != pname]
+    heard_by  = persona_memory.overhear(listeners, text, display_name(pname), response)
+
+    for listener in heard_by:
+        kept = persona_memory.overheard_kept(listener)
+        line = (display_name(listener) + " overheard " + display_name(pname)
+                + " (" + str(kept) + " kept)")
+        print(line)
+        emit("log", line)
+
+    if use_mem0 and response.strip():
+        threading.Thread(target=save_to_mem0,
+                         args=(pname, text, response), daemon=True).start()
+
+    if response:
+        print(f"[{pname}] > {response} (LLM: {llm_duration:.2f}s)")
+        say(pname, response)
+    return response
+
+
 @app.post("/converse")
 def converse(req: ThinkRequest):
     """
@@ -2002,66 +2074,7 @@ def converse(req: ThinkRequest):
 
     try:
         for pname in to_respond:
-            persona = state.personas[pname]
-
-            emit("inference", "")
-
-            # The persona hears its earlier exchanges again, then the new input.
-            messages = persona_memory.messages_for(pname, req.text)
-            print(f"[{pname}] replaying {len(messages) - 1} earlier messages")
-
-            # With mem0 on, the memories closest to the input join the system
-            # prompt. Echo never calls a model, so it has no use for them.
-            use_mem0      = MEM0_ON and persona.provider != "echo"
-            system_prompt = persona_prompt(pname)
-
-            if use_mem0:
-                search_text   = persona_memory.without_name(req.text, persona.wake_words)
-                search        = persona_memory.mem0_search(search_text, mem0_agent_id(pname))
-                system_prompt = system_prompt + persona_memory.memories_block(search["hits"])
-                show_memory_record("search", pname, search)
-
-            # What this persona overheard others say goes last.
-            overheard_count = persona_memory.overheard_kept(pname)
-            if overheard_count:
-                print(f"[{pname}] overheard {overheard_count} exchange(s)")
-                system_prompt = system_prompt + persona_memory.overheard_block(pname)
-
-            # Every persona knows the date and time; it's part of the harness.
-            # It goes at the very end, so the unchanging start of the prompt
-            # can still be cached by remote providers.
-            system_prompt = system_prompt + persona_prompts.time_line()
-
-            depth = research_depth_for(req.text)
-            if depth != "auto":
-                print(f"[{pname}] research depth for this reply: {depth}")
-
-            # Time LLM inference
-            llm_start = time.time()
-            response = llm(persona, system_prompt, messages, depth)
-            llm_duration = time.time() - llm_start
-
-            persona_memory.remember_exchange(pname, req.text, response)
-
-            # Everyone else in the room overhears the exchange.
-            # Each one gets a line in hub.log and the Trace tab.
-            listeners = [name for name in state.loaded_personas if name != pname]
-            heard_by  = persona_memory.overhear(listeners, req.text, display_name(pname), response)
-
-            for listener in heard_by:
-                kept = persona_memory.overheard_kept(listener)
-                line = (display_name(listener) + " overheard " + display_name(pname)
-                        + " (" + str(kept) + " kept)")
-                print(line)
-                emit("log", line)
-
-            if use_mem0 and response.strip():
-                threading.Thread(target=save_to_mem0,
-                                 args=(pname, req.text, response), daemon=True).start()
-
-            if response:
-                print(f"[{pname}] > {response} (LLM: {llm_duration:.2f}s)")
-                say(pname, response)
+            response = reply_as(pname, req.text)
             responses.append(response)
     finally:
         replying = False

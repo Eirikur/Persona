@@ -62,7 +62,25 @@ is off when an alert is due, the alert shows as missed at the next start.
 Keep a phone reminder as backup for appointments that matter.
 
 
+## Decided 2026-12-06, for step 2
+
+- **A button press counts as the owner saying that word.** The chat
+  shows the word as the owner's bubble; the persona gets the word plus
+  which alert it answers. It also starts a conversation with that
+  persona, as naming it does.
+- **Persona not in the room:** it comes into the room, and things work
+  as normal.
+
+
 ## Undecided / later
+
+- **Speaking a button's name to press it.** Owner's idea; not simple:
+  "Okay" and "Yes" are everyday words, so "okay" said to Hal could
+  silently answer Sal's alert. Needs rules first (e.g. only an exact,
+  whole recording; only while the alert window is in front).
+- **Shorter time answers.** Sal answers "What time is it?" with the time
+  and the full date. Owner content for now; later maybe say only the
+  time when the date came up in the last few turns.
 
 - Grouping repeated desktop notifications if a persona sends many.
 - A persona-editing UI for the tools lists.
