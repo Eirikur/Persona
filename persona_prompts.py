@@ -19,6 +19,7 @@ The text built here is never stored on the persona. save() writes the
 whole persona into state.json, and the files' text must not end up there.
 """
 
+from datetime import datetime
 from pathlib import Path
 
 from persona_schemas import PERSONAS_DIR, PROMPT_FILE_NAME, TEMPLATE_FILE_NAME, Persona
@@ -119,3 +120,32 @@ def base_prompt(persona: Persona, folder: str) -> tuple[str, list[str]]:
         return own, problems
 
     return own + "\n\n" + template, problems
+
+
+# ─── The Time ─────────────────────────────────────────────────────────────────
+
+def time_line() -> str:
+    """
+    One sentence giving the date and time, for the end of a persona's
+    prompt, e.g. "The current local time is Sunday, December 6, 2026,
+    3:03 PM EST." It starts with a blank line, so it can be added straight
+    onto the end of a prompt.
+
+    Written to be read aloud, to the minute. The weekday is spelled out
+    because models are poor at working it out from a date.
+    """
+    now = datetime.now().astimezone()
+
+    hour = now.hour % 12
+    if hour == 0:
+        hour = 12
+
+    weekday = now.strftime("%A")
+    month   = now.strftime("%B")
+    am_pm   = now.strftime("%p")
+    zone    = now.strftime("%Z")
+
+    date_part = f"{weekday}, {month} {now.day}, {now.year}"
+    time_part = f"{hour}:{now.minute:02d} {am_pm} {zone}"
+
+    return "\n\nThe current local time is " + date_part + ", " + time_part + "."

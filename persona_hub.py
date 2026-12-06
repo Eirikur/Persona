@@ -1952,6 +1952,11 @@ def converse(req: ThinkRequest):
                 print(f"[{pname}] overheard {overheard_count} exchange(s)")
                 system_prompt = system_prompt + persona_memory.overheard_block(pname)
 
+            # Every persona knows the date and time; it's part of the harness.
+            # It goes at the very end, so the unchanging start of the prompt
+            # can still be cached by remote providers.
+            system_prompt = system_prompt + persona_prompts.time_line()
+
             depth = research_depth_for(req.text)
             if depth != "auto":
                 print(f"[{pname}] research depth for this reply: {depth}")
