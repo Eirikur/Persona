@@ -50,6 +50,7 @@ import persona_memory_window
 import persona_memory
 import persona_popup
 import persona_prompts
+import persona_research_files
 import persona_text_filter
 
 load_dotenv()   # API keys from .env (mem0's, for persona_memory.py)
@@ -2068,6 +2069,10 @@ def reply_as(pname: str, text: str) -> str:
     if overheard_count:
         print(f"[{pname}] overheard {overheard_count} exchange(s)")
         system_prompt = system_prompt + persona_memory.overheard_block(pname)
+
+    # Its research: the newest result in full, older ones by file name.
+    if "research" in persona.tools:
+        system_prompt = system_prompt + persona_research_files.research_block(display_name(pname))
 
     # Every persona knows the date and time; it's part of the harness.
     # It goes at the very end, so the unchanging start of the prompt

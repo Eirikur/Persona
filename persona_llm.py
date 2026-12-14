@@ -35,6 +35,7 @@ from dotenv import load_dotenv
 
 from persona_schemas import DEFAULT_MODELS, PRICE_URLS, PROVIDER_NAMES, RESEARCH_ALLOWED_DEPTHS
 from persona_tools import TOOLS
+from persona_research_files import save_research
 from persona_tool_log import save_calls, save_turn
 from persona_backstage import total_tokens
 from persona_prices import read_price_list, turn_cost
@@ -141,6 +142,13 @@ def run_tool_call(call, persona: str, question: str, calls_made: list, research_
     if isinstance(output, dict):
         result = output["text"]
         data   = json.dumps(output["data"], indent=2, ensure_ascii=False)
+
+        # A research result that found something is kept as a file; the
+        # persona's later prompts name it (see persona_research_files.py).
+        if call.function.name == "research" and output.get("found"):
+            name   = save_research(args.get("query", ""), args["depth"], persona, result)
+            result = result + "\n\n(Saved as research file " + name + ".)"
+            print(f"research saved as {name}")
     else:
         result = output
         data   = ""
@@ -357,7 +365,12 @@ async def chat(req: ChatRequest):
     client = AsyncOpenAI(api_key=api_key, base_url=base_url)
     messages = [{"role": "system", "content": req.system_prompt}] + req.messages
 
-    tool_schemas = [TOOLS[name]["schema"] for name in req.tools if name in TOOLS]
+    # A persona that can research can also read its earlier research.
+    tool_names = list(req.tools)
+    if "research" in tool_names and "read_research" not in tool_names:
+        tool_names.append("read_research")
+
+    tool_schemas = [TOOLS[name]["schema"] for name in tool_names if name in TOOLS]
 
     calls_made = []   # every tool call for this reply, saved to the tool log at the end
 

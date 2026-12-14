@@ -149,6 +149,15 @@ RESEARCH_PRESETS = {
 # on the Settings tab, or a RESEARCH_DEEP_PHRASES phrase in the question.
 RESEARCH_ALLOWED_DEPTHS = ("quick", "normal")
 
+# Every successful research result is kept here, one Markdown file each
+# (see persona_research_files.py). Kept for good: they are the start of
+# an encyclopedia built from research. Nothing deletes them.
+RESEARCH_DIR = Path.home() / ".local" / "share" / "persona" / "research"
+
+# The persona's prompt holds its newest research result in full, and the
+# ones before it as one line each, at most this many.
+RESEARCH_OLDER_LISTED = 5
+
 # Seconds one research call may take, by depth.
 RESEARCH_TIMEOUTS = {
     "quick":   50,

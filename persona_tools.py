@@ -19,6 +19,8 @@ import shutil
 import subprocess
 import httpx
 
+import persona_research_files
+
 from persona_schemas import (
     NEWS_SOURCES, NEWS_MAX_ITEMS,
     RESEARCH_PRESETS, RESEARCH_TIMEOUTS,
@@ -235,7 +237,7 @@ def research(args: dict) -> dict | str:
     if not answer and not sources:
         text = ("Research found nothing: no answer and no sources for "
                 + repr(query) + ". " + RESEARCH_TELL_OWNER)
-        return {"text": text, "data": response}
+        return {"text": text, "data": response, "found": False}
 
     lines = []
     if not sources:
@@ -247,7 +249,7 @@ def research(args: dict) -> dict | str:
         lines.append(str(source.get("id")) + ". " + (source.get("title") or "")
                      + " (" + (source.get("date") or "no date") + ") " + (source.get("url") or ""))
 
-    return {"text": "\n".join(lines), "data": response}
+    return {"text": "\n".join(lines), "data": response, "found": True}
 
 
 RESEARCH_SCHEMA = {
@@ -273,10 +275,41 @@ RESEARCH_SCHEMA = {
 }
 
 
+# ─── Read Research ────────────────────────────────────────────────────────────
+
+def read_research(args: dict) -> str:
+    """
+    One of the persona's earlier research results, in full, by the file
+    name its prompt lists (see persona_research_files.py).
+    """
+    name = args.get("file", "")
+    return persona_research_files.read_research(name)
+
+
+READ_RESEARCH_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "read_research",
+        "description": ("Read one of your earlier research results in full, by the "
+                        "file name listed under \"Older research\" in your prompt. "
+                        "Use it when the owner asks about earlier research, "
+                        "instead of researching the same question again."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string", "description": "The file name, exactly as listed."},
+            },
+            "required": ["file"],
+        },
+    },
+}
+
+
 # ─── Registry ──────────────────────────────────────────────────────────────────
 
 TOOLS = {
-    "web_search": {"schema": WEB_SEARCH_SCHEMA, "run": web_search},
-    "news_read":  {"schema": NEWS_READ_SCHEMA, "run": news_read},
-    "research":   {"schema": RESEARCH_SCHEMA,  "run": research},
+    "web_search":    {"schema": WEB_SEARCH_SCHEMA,    "run": web_search},
+    "news_read":     {"schema": NEWS_READ_SCHEMA,     "run": news_read},
+    "research":      {"schema": RESEARCH_SCHEMA,      "run": research},
+    "read_research": {"schema": READ_RESEARCH_SCHEMA, "run": read_research},
 }
