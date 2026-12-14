@@ -88,7 +88,15 @@ always be writable); push at end of today, after the owner has tested.
    key), say something to her. Expect System's short spoken line, the
    Details bubble, a red Trace line. Switch back to Cerebras, ask "Sal,
    what happened?" -- she should know.
-3. Then: push main and time-awareness.
+   Listen: does Sal read a research file name aloud? (The tool result
+   ends "(Saved as research file ...md.)" and the prompt lists names.)
+3. Then: push main and time-awareness. (main was compiled and its key
+   check and tool-crash handling tested in a scratch checkout.)
+
+Question for the owner: the newest research stays in full in every
+prompt until the next research, even days later on another topic
+(a deep one is ~4.5k tokens). Want an age limit (e.g. full only for a
+few hours, then one line)? Not built.
 
 Not tested live: A's spoken line and bubble (avoided sound while the
 owner slept), and C with real Perplexity results.

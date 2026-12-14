@@ -2163,7 +2163,8 @@ def failure_lines(problem: httpx.HTTPError) -> tuple[str, str]:
 
     if not isinstance(detail, dict):
         status = str(problem.response.status_code)
-        return "the LLM service gave an error", "the LLM service answered " + status + ": " + str(detail)
+        said   = str(detail) if detail else problem.response.text[:200]
+        return "the LLM service gave an error", "the LLM service answered " + status + ": " + said
 
     provider = detail["provider"]
     full     = provider + ": " + detail["text"]
