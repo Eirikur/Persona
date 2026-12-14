@@ -321,7 +321,7 @@ replying             = False  # True while /converse has personas thinking or ta
 # arrives while Sal is talking waits until she has finished.
 reply_lock = threading.Lock()
 MUTED          = False     # True = ignore voice input; typed input still goes through
-MEM0_ON        = False     # True = mem0 picks memories for each prompt (Settings tab box)
+MEM0_ON        = True      # True = mem0 picks memories for each prompt (Settings tab box); on at startup
 RESEARCH_DEPTH = "auto"    # research depth from the Settings tab; "auto" = the persona chooses
 shutdown_timer = None      # pending threading.Timer, or None if no shutdown is queued
 
