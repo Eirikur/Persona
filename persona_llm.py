@@ -109,15 +109,30 @@ def run_tool_call(call, persona: str, question: str, calls_made: list, research_
     except Exception:
         pass  # the hub being briefly unavailable shouldn't block the tool call
 
-    args = json.loads(call.function.arguments)
+    # A model can send arguments that aren't valid JSON. The tool then
+    # runs with none, and fails or uses its defaults, rather than crashing.
+    try:
+        args = json.loads(call.function.arguments or "{}")
+    except json.JSONDecodeError:
+        print(f"tool {call.function.name}: arguments aren't JSON: {call.function.arguments!r}")
+        args = {}
 
     if call.function.name == "research":
         args["depth"] = research_depth_to_use(args, research_depth)
         print(f"research at depth {args['depth']}: {args.get('query', '')}")
 
+    # A tool that crashes still gives the persona a result to read, so the
+    # persona tells the owner, instead of the whole reply failing silently.
     tool = TOOLS.get(call.function.name)
     if tool:
-        output = tool["run"](args)
+        try:
+            output = tool["run"](args)
+        except Exception as problem:
+            reason = type(problem).__name__ + ": " + str(problem)
+            print(f"tool {call.function.name} crashed: {reason}")
+            output = ("The " + call.function.name + " tool failed: " + reason[:300] + ". "
+                      + "Tell the owner plainly that the tool failed, and why, "
+                      + "and don't answer from guesswork instead.")
     else:
         output = f"Unknown tool: {call.function.name}"
 
