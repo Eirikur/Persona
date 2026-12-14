@@ -154,6 +154,12 @@ NEWS_READ_SCHEMA = {
 
 # ─── Research (Perplexity Agent API) ──────────────────────────────────────────
 
+# Added to a research result that failed or found nothing. The persona
+# sees it only on those turns, so it needn't sit in every prompt.
+RESEARCH_TELL_OWNER = ("Tell the owner plainly that the research didn't find "
+                       + "an answer, and why, and don't answer from guesswork instead.")
+
+
 def research_sources(response: dict) -> list[dict]:
     """Every source Perplexity's searches found, from all its search_results items, in id order."""
     sources = []
@@ -203,10 +209,16 @@ def research(args: dict) -> dict | str:
             timeout = timeout,
         )
     except httpx.TimeoutException:
-        return "Research (" + depth + ") timed out after " + str(timeout) + " seconds."
+        return ("Research (" + depth + ") timed out after " + str(timeout) + " seconds. "
+                + RESEARCH_TELL_OWNER)
+
+    except httpx.HTTPError as problem:
+        return ("Research could not reach Perplexity: " + type(problem).__name__ + ". "
+                + RESEARCH_TELL_OWNER)
 
     if reply.status_code != 200:
-        return "Research failed: " + str(reply.status_code) + " " + reply.text[:200]
+        return ("Research failed: " + str(reply.status_code) + " " + reply.text[:200] + " "
+                + RESEARCH_TELL_OWNER)
 
     response = reply.json()
     answer   = research_answer(response)
@@ -216,9 +228,21 @@ def research(args: dict) -> dict | str:
     # persona would read those out loud, so they come out of the answer;
     # the numbered list below keeps which sources were used.
     marker = r"\[(web:)?\d+\]"
-    answer = re.sub(marker, "", answer)
+    answer = re.sub(marker, "", answer).strip()
 
-    lines = [answer, "", "Sources:"]
+    # Nothing found: say so first, so the persona reports it rather than
+    # filling the gap with a guess.
+    if not answer and not sources:
+        text = ("Research found nothing: no answer and no sources for "
+                + repr(query) + ". " + RESEARCH_TELL_OWNER)
+        return {"text": text, "data": response}
+
+    lines = []
+    if not sources:
+        lines = ["Note: research found no sources for this, so the answer below "
+                 + "is unsupported. Tell the owner no sources were found.", ""]
+
+    lines = lines + [answer, "", "Sources:"]
     for source in sources:
         lines.append(str(source.get("id")) + ". " + (source.get("title") or "")
                      + " (" + (source.get("date") or "no date") + ") " + (source.get("url") or ""))
