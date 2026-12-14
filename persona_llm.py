@@ -437,6 +437,14 @@ async def fetch_models(provider: str) -> dict:
         page = await client.models.list()
         answer["models"] = [model.id for model in page.data]
 
+        refusal = await key_refusal(provider, api_key)
+        if refusal:
+            if has_key:
+                answer["status"] = "key_rejected"
+            else:
+                answer["status"] = "no_key"
+            answer["reason"] = refusal
+
     except (openai.AuthenticationError, openai.PermissionDeniedError) as refused:
         if has_key:
             answer["status"] = "key_rejected"
@@ -455,6 +463,42 @@ async def fetch_models(provider: str) -> dict:
     answer["prices"] = await fetch_prices(provider)
 
     return answer
+
+
+# ─── Key Check ─────────────────────────────────────────────────────────────────
+
+# Most providers refuse to list their models without a good key, so the
+# model list proves the key as well. These don't: their model list is
+# public. For them the key is tested with a call of its own that needs it.
+KEY_CHECK_URLS = {
+    "openrouter": "https://openrouter.ai/api/v1/key",   # describes the key itself; free
+}
+
+
+async def key_refusal(provider: str, api_key: str) -> str:
+    """
+    For a provider whose model list is public, ask it about the key.
+    Returns words for the refusal if the provider refused the key, or ""
+    if it accepted it. Also "" when the provider needs no extra check, or
+    the check got no answer: a network hiccup shouldn't look like a bad key.
+    """
+    if provider not in KEY_CHECK_URLS:
+        return ""
+
+    headers = {"Authorization": "Bearer " + api_key}
+
+    try:
+        async with httpx.AsyncClient(timeout=MODEL_LIST_TIMEOUT) as client:
+            reply = await client.get(KEY_CHECK_URLS[provider], headers=headers)
+
+    except httpx.HTTPError as problem:
+        print(f"key check for {provider}: no answer: {type(problem).__name__} {problem}")
+        return ""
+
+    if reply.status_code in (401, 403):
+        return "key check refused, " + str(reply.status_code) + ": " + reply.text[:200]
+
+    return ""
 
 
 async def fetch_prices(provider: str) -> dict:
