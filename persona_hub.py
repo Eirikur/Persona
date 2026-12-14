@@ -21,6 +21,7 @@ the active habitat (persona group), or a broadcast to all loaded personas.
 import asyncio
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -39,7 +40,7 @@ from persona_schemas import (
     CONVERSATION_TIMEOUT, DEFAULT_MODELS, LOG_PROMPTS, NO_SPEECH_FILE,
     PRESET_VOICES, PROVIDER_NAMES, QUIET_REQUESTS,
     REPLY_WAIT, REPLY_WAIT_DEEP, RESEARCH_DEEP_PHRASES, RESEARCH_PRESETS,
-    SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name, load, save,
+    SERVICE_KEY_CHECKS, SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name, load, save,
     save_roster, save_setup,
 )
 from persona_scripts import SCRIPTS, script_output
@@ -747,6 +748,10 @@ def check_providers() -> None:
     if SPEECH_INSTALLED:
         wait_until(lambda: answers_http(SPEECH_OUTPUT_URL + "/docs"), PROVIDER_CHECK_WAIT)
 
+    # First the keys that don't go through the LLM service, so they are
+    # still checked if the LLM service doesn't answer.
+    check_service_keys()
+
     try:
         # Up to 10 s per model list and 10 s per price list, one provider
         # after another, so allow well over a minute.
@@ -796,6 +801,49 @@ def check_providers() -> None:
 
     if spoken:
         say_summary(" ".join(spoken))
+
+
+def check_service_keys() -> None:
+    """
+    At startup, test the keys of services that aren't LLM providers
+    (SERVICE_KEY_CHECKS in persona_schemas.py): Perplexity for the research
+    tool, and mem0. Each gets one free call that needs its key. A refused
+    key goes to TRACE as an error. A missing key, or no answer, is noted
+    without the error mark: a network hiccup shouldn't look like a bad key.
+    """
+    for name in SERVICE_KEY_CHECKS:
+        key_env, url, scheme = SERVICE_KEY_CHECKS[name]
+        text, serious = service_key_result(name, key_env, url, scheme)
+        print(text)
+        emit("log", text, error=serious)
+
+
+def service_key_result(name: str, key_env: str, url: str, scheme: str) -> tuple[str, bool]:
+    """
+    Test one service's key with one call to a URL that needs it. Returns
+    the line for TRACE, and whether it counts as an error (only a refused
+    key does).
+    """
+    key = os.environ.get(key_env, "")
+    if not key:
+        return "service " + name + ": no key (" + key_env + " in .env)", False
+
+    headers = {"Authorization": scheme + key}
+
+    try:
+        reply = httpx.get(url, headers=headers, timeout=10.0)
+    except httpx.HTTPError as problem:
+        return "service " + name + ": no answer -- " + type(problem).__name__, False
+
+    if reply.status_code in (401, 403):
+        text = ("service " + name + ": key_rejected -- "
+                + str(reply.status_code) + " " + reply.text[:200])
+        return text, True
+
+    if reply.status_code != 200:
+        return "service " + name + ": unexpected answer " + str(reply.status_code), False
+
+    return "service " + name + ": key OK", False
 
 
 def check_prices(provider: str, name: str, prices: dict, models_in_use: set) -> list[str]:

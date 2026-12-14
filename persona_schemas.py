@@ -93,6 +93,16 @@ PROVIDER_NAMES = {
     "openrouter": "OpenRouter",
 }
 
+# Keys for services that aren't LLM providers. At startup each is tested
+# with a free call that needs the key: a bad key there is refused.
+# Perplexity is the research tool. mem0's own OpenAI key (bring-your-own-key)
+# is kept on mem0's side, so no call from here can test it.
+#                   env var          URL that needs the key                 how the key is sent
+SERVICE_KEY_CHECKS = {
+    "Perplexity": ("PPLX_API_KEY", "https://api.perplexity.ai/v1/models", "Bearer "),
+    "mem0":       ("MEM0_API_KEY", "https://api.mem0.ai/v1/ping/",        "Token "),
+}
+
 
 # ─── News Sources ─────────────────────────────────────────────────────────────
 
