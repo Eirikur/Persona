@@ -33,7 +33,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-from persona_schemas import DEFAULT_MODELS, PRICE_URLS, RESEARCH_ALLOWED_DEPTHS
+from persona_schemas import DEFAULT_MODELS, PRICE_URLS, PROVIDER_NAMES, RESEARCH_ALLOWED_DEPTHS
 from persona_tools import TOOLS
 from persona_tool_log import save_calls, save_turn
 from persona_backstage import total_tokens
@@ -307,6 +307,37 @@ def finish_turn(req: ChatRequest, model: str, steps: list[dict], response, calls
     return response.model_dump()
 
 
+async def ask_model(client: AsyncOpenAI, kwargs: dict, provider: str):
+    """
+    One call to the persona's model. If it fails, answer the hub with a 502
+    whose detail says what went wrong, instead of a bare 500:
+
+      {"provider": "OpenRouter", "kind": "key_refused", "text": "Error code: 401 - ..."}
+
+    kind is one of:
+      key_refused  -- the provider refused the API key
+      refused      -- the provider answered, but said no (unknown model,
+                      out of credit, too many requests, ...)
+      no_answer    -- the provider didn't answer, or not in time
+    """
+    name = PROVIDER_NAMES.get(provider, provider)
+
+    try:
+        return await client.chat.completions.create(**kwargs)
+
+    except (openai.AuthenticationError, openai.PermissionDeniedError) as refused:
+        detail = {"provider": name, "kind": "key_refused", "text": str(refused)}
+
+    except openai.APIStatusError as refused:
+        detail = {"provider": name, "kind": "refused", "text": str(refused)}
+
+    except openai.APIConnectionError as no_answer:
+        detail = {"provider": name, "kind": "no_answer", "text": type(no_answer).__name__ + ": " + str(no_answer)}
+
+    print(f"model call failed: {detail}")
+    raise HTTPException(status_code=502, detail=detail)
+
+
 @app.post("/v1/chat/completions")
 async def chat(req: ChatRequest):
     """Return a completion in OpenAI's response shape, from a real provider
@@ -338,7 +369,7 @@ async def chat(req: ChatRequest):
         kwargs = {"model": model, "messages": messages}
         if tool_schemas:
             kwargs["tools"] = tool_schemas
-        response = await client.chat.completions.create(**kwargs)
+        response = await ask_model(client, kwargs, req.provider)
 
         steps.extend(answer_steps(response, round_number))
 
@@ -387,7 +418,7 @@ async def chat(req: ChatRequest):
     if tool_schemas:
         kwargs["tools"]       = tool_schemas
         kwargs["tool_choice"] = "none"
-    response = await client.chat.completions.create(**kwargs)
+    response = await ask_model(client, kwargs, req.provider)
 
     steps.extend(answer_steps(response, MAX_TOOL_ROUNDS + 1))
 

@@ -651,9 +651,11 @@ def speak(response_text: str, voice_prompt: str) -> None:
         emit("log", "speech output failed (" + reason + ") -- no audio for that reply")
 
 
-def say(persona_name: str, text: str) -> None:
+def say(persona_name: str, text: str, shown: str = "") -> None:
     """
     Show text as this persona's reply and speak it in their voice.
+    If shown is given, the bubble shows that instead, and text is only
+    spoken (a short spoken line, with the details on screen).
 
     From now until the audio ends, `speaking` is True (`playing` turns True
     once rendering is done and sound starts), and afterwards the time it
@@ -671,7 +673,8 @@ def say(persona_name: str, text: str) -> None:
     persona = state.personas[persona_name]
     voice   = state.voices.get(persona.voice, state.voices["default"])
 
-    emit_persona_turn(persona_name, text, persona.provider, effective_model(persona), voice_label(voice))
+    bubble_text = shown or text
+    emit_persona_turn(persona_name, bubble_text, persona.provider, effective_model(persona), voice_label(voice))
     last_speaker = display_name(persona_name)
 
     with replies_lock:
@@ -2077,7 +2080,13 @@ def reply_as(pname: str, text: str) -> str:
 
     # Time LLM inference
     llm_start = time.time()
-    response = llm(persona, system_prompt, messages, depth)
+
+    try:
+        response = llm(persona, system_prompt, messages, depth)
+    except httpx.HTTPError as problem:
+        reply_failed(pname, text, problem)
+        return ""
+
     llm_duration = time.time() - llm_start
 
     persona_memory.remember_exchange(pname, text, response)
@@ -2102,6 +2111,65 @@ def reply_as(pname: str, text: str) -> str:
         print(f"[{pname}] > {response} (LLM: {llm_duration:.2f}s)")
         say(pname, response)
     return response
+
+
+def reply_failed(pname: str, text: str, problem: httpx.HTTPError) -> None:
+    """
+    A persona's model call failed, so it can't speak for itself. Say so
+    in every way the owner might notice: a red Trace line with the full
+    reason, System speaking a short line with the full reason in its
+    bubble (fixed words: no model is needed), and the window raised.
+
+    Then the failure goes into the persona's own history as its reply,
+    so on its next working turn it knows what happened.
+    """
+    name         = display_name(pname)
+    short, full  = failure_lines(problem)
+    spoken       = name + " couldn't answer: " + short + "."
+    shown        = spoken + " Details: " + full
+
+    print(f"[{pname}] reply failed: {full}")
+    emit("log", name + " couldn't reply: " + full, error=True)
+
+    say(SUMMARY_SPEAKER, spoken, shown=shown)
+    announce_bubble("System", spoken)
+
+    note = "(I couldn't answer this. My model call failed: " + full[:300] + ")"
+    persona_memory.remember_exchange(pname, text, note)
+
+
+def failure_lines(problem: httpx.HTTPError) -> tuple[str, str]:
+    """
+    Two descriptions of why the LLM service call failed: a short one to
+    speak ("the OpenRouter key was refused") and the full one for Trace and
+    the bubble. The LLM service's 502 says which provider failed and how
+    (see ask_model in persona_llm.py); anything else is described here.
+    """
+    if isinstance(problem, httpx.TimeoutException):
+        return "no reply came in time", "no reply within the time limit (" + type(problem).__name__ + ")"
+
+    if not isinstance(problem, httpx.HTTPStatusError):
+        return "the LLM service isn't answering", "the LLM service didn't answer (" + type(problem).__name__ + ")"
+
+    try:
+        detail = problem.response.json()["detail"]
+    except Exception:
+        detail = None
+
+    if not isinstance(detail, dict):
+        status = str(problem.response.status_code)
+        return "the LLM service gave an error", "the LLM service answered " + status + ": " + str(detail)
+
+    provider = detail["provider"]
+    full     = provider + ": " + detail["text"]
+
+    if detail["kind"] == "key_refused":
+        return "the " + provider + " key was refused", full
+
+    if detail["kind"] == "refused":
+        return provider + " refused the request", full
+
+    return provider + " didn't answer", full
 
 
 def deliver_to_persona(pname: str, shown: str, text: str) -> None:
