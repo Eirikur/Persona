@@ -56,3 +56,23 @@ B. Merge the whole time-awareness branch into main.  (Recommended)
 3. Import check, restart only the hub, check fonts and a reply.
 4. Commit the merge.
 5. Push main and time-awareness — only if the owner says so.
+
+## Later the same day: names without timestamps (0fdbdcc)
+
+A drop is now saved as <persona>-<kind>_<original name>, e.g.
+major-voice_BontempsS3-last-part-full-enhance.wav or
+sal-font_Illusion-Regular.otf. <persona> is the shown name in lower case
+("sal", not "default"). The same file dropped again replaces its copy.
+Speech output keys its voice cache by file and change time, so a
+replaced sample is prepared again (tested: Sal, then Major, same path;
+owner to confirm by ear).
+
+Pruned by hand, hub stopped: kept only the files state.json uses (2
+voices, 5 fonts), renamed to the new form, paths rewritten in state.json.
+Everything else (19 voices, 63 fonts incl. 2 test fonts, the "test"
+setup and its backup) moved to ~/.local/share/persona/pruned-2026-12-16/
+for the owner to look through and delete. Backup before the rename:
+~/.config/persona/state.json.bak-2026-12-16-names.
+
+Next, not started: each persona gets its own folder, e.g.
+DATA_DIR/personas/hal/{voices,fonts}.
