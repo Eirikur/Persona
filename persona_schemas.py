@@ -27,18 +27,39 @@ from pathlib import Path
 
 # ─── Storage Location ─────────────────────────────────────────────────────────
 
-STATE_FILE = Path.home() / ".config" / "persona" / "state.json"
+# Settings live in CONFIG_DIR; data Persona builds up and keeps (research,
+# logs, model lists, prices, dropped files) lives in DATA_DIR. These are the
+# standard Linux places for a program's settings and data.
+CONFIG_DIR = Path.home() / ".config" / "persona"
+DATA_DIR   = Path.home() / ".local" / "share" / "persona"
+
+STATE_FILE = CONFIG_DIR / "state.json"
+
+# Voice samples and fonts dropped onto a bubble are kept here, one new file
+# per drop, so nothing is overwritten and old drops stay available. In
+# state.json their paths start with DROPPED_PREFIX and are read from
+# DATA_DIR, e.g. "dropped/voices/sal-20261216-090000.wav".
+DROPPED_PREFIX    = "dropped/"
+DROPPED_DIR       = DATA_DIR / "dropped"
+DROPPED_VOICE_DIR = DROPPED_DIR / "voices"
+DROPPED_FONT_DIR  = DROPPED_DIR / "fonts"
 
 # When this file exists, this machine is text only: the speech services are
 # not installed, and the hub does not call them. persona_install_units.sh
 # makes it (--no-speech) and removes it (--speech). It is kept apart from
 # state.json because it describes the machine, not the personas, and
 # starting from a saved setup replaces state.json.
-NO_SPEECH_FILE = Path.home() / ".config" / "persona" / "no-speech"
+NO_SPEECH_FILE = CONFIG_DIR / "no-speech"
+
+# Pop-up alerts (see persona_popup.py): the open ones and the last week's
+# answered ones, kept apart from state.json because they are events, not
+# settings. The log keeps one line per alert event, forever.
+ALERTS_FILE = CONFIG_DIR / "alerts.json"
+ALERTS_LOG  = Path(__file__).parent / "logs" / "alerts.log"
 
 # One JSON file per provider: the models it offered at the last startup check
 # (see persona_model_lists.py).
-MODEL_LIST_DIR = Path.home() / ".local" / "share" / "persona" / "model_lists"
+MODEL_LIST_DIR = DATA_DIR / "model_lists"
 
 # A persona's prompt can live in a file you edit, in the repo: one folder
 # per persona, named for its display name in lower case (Sal's is "sal"),
@@ -57,7 +78,7 @@ TEMPLATE_FILE_NAME = "template"
 
 # One JSON file per provider: what each of its models cost at the last
 # startup check, in dollars per token (see persona_prices.py).
-PRICE_DIR = Path.home() / ".local" / "share" / "persona" / "prices"
+PRICE_DIR = DATA_DIR / "prices"
 
 # Where each provider publishes its prices. Both answer in the same shape:
 # {"data": [{"id": ..., "pricing": {"prompt": ..., "completion": ...}}]}.
@@ -142,6 +163,15 @@ RESEARCH_PRESETS = {
 # reply for minutes, so only the owner can ask for them: the "research" row
 # on the Settings tab, or a RESEARCH_DEEP_PHRASES phrase in the question.
 RESEARCH_ALLOWED_DEPTHS = ("quick", "normal")
+
+# Every successful research result is kept here, one Markdown file each
+# (see persona_research_files.py). Kept for good: they are the start of
+# an encyclopedia built from research. Nothing deletes them.
+RESEARCH_DIR = DATA_DIR / "research"
+
+# The persona's prompt holds its newest research result in full, and the
+# ones before it as one line each, at most this many.
+RESEARCH_OLDER_LISTED = 5
 
 # Seconds one research call may take, by depth.
 RESEARCH_TIMEOUTS = {
@@ -353,7 +383,7 @@ class Persona:
     provider: str = "cerebras"
     model: str | None = None
     tools: list[str] = field(default_factory=list)   # names into persona_tools.TOOLS
-    font: str = ""    # print font for the bubble text, a path like fonts/dropped/x.ttf; empty = page default
+    font: str = ""    # print font for the bubble text, a path like dropped/fonts/x.ttf; empty = page default
 
 
 @dataclass
@@ -442,7 +472,7 @@ def save_roster(state: GlobalState) -> None:
 # A setup is a named copy of the whole system state, in the same format as
 # state.json. Say "system persist as <name>" to save one. To start Persona
 # from one, run: ./persona_start.sh --setup <name>
-SETUP_DIR = Path.home() / ".config" / "persona" / "setups"
+SETUP_DIR = CONFIG_DIR / "setups"
 
 
 def clean_setup_name(spoken: str) -> str:

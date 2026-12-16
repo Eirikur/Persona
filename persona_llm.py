@@ -33,8 +33,9 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-from persona_schemas import DEFAULT_MODELS, PRICE_URLS, RESEARCH_ALLOWED_DEPTHS
+from persona_schemas import DEFAULT_MODELS, PRICE_URLS, PROVIDER_NAMES, RESEARCH_ALLOWED_DEPTHS
 from persona_tools import TOOLS
+from persona_research_files import save_research
 from persona_tool_log import save_calls, save_turn
 from persona_backstage import total_tokens
 from persona_prices import read_price_list, turn_cost
@@ -141,6 +142,13 @@ def run_tool_call(call, persona: str, question: str, calls_made: list, research_
     if isinstance(output, dict):
         result = output["text"]
         data   = json.dumps(output["data"], indent=2, ensure_ascii=False)
+
+        # A research result that found something is kept as a file; the
+        # persona's later prompts name it (see persona_research_files.py).
+        if call.function.name == "research" and output.get("found"):
+            name   = save_research(args.get("query", ""), args["depth"], persona, result)
+            result = result + "\n\n(Saved as research file " + name + ".)"
+            print(f"research saved as {name}")
     else:
         result = output
         data   = ""
@@ -307,6 +315,37 @@ def finish_turn(req: ChatRequest, model: str, steps: list[dict], response, calls
     return response.model_dump()
 
 
+async def ask_model(client: AsyncOpenAI, kwargs: dict, provider: str):
+    """
+    One call to the persona's model. If it fails, answer the hub with a 502
+    whose detail says what went wrong, instead of a bare 500:
+
+      {"provider": "OpenRouter", "kind": "key_refused", "text": "Error code: 401 - ..."}
+
+    kind is one of:
+      key_refused  -- the provider refused the API key
+      refused      -- the provider answered, but said no (unknown model,
+                      out of credit, too many requests, ...)
+      no_answer    -- the provider didn't answer, or not in time
+    """
+    name = PROVIDER_NAMES.get(provider, provider)
+
+    try:
+        return await client.chat.completions.create(**kwargs)
+
+    except (openai.AuthenticationError, openai.PermissionDeniedError) as refused:
+        detail = {"provider": name, "kind": "key_refused", "text": str(refused)}
+
+    except openai.APIStatusError as refused:
+        detail = {"provider": name, "kind": "refused", "text": str(refused)}
+
+    except openai.APIConnectionError as no_answer:
+        detail = {"provider": name, "kind": "no_answer", "text": type(no_answer).__name__ + ": " + str(no_answer)}
+
+    print(f"model call failed: {detail}")
+    raise HTTPException(status_code=502, detail=detail)
+
+
 @app.post("/v1/chat/completions")
 async def chat(req: ChatRequest):
     """Return a completion in OpenAI's response shape, from a real provider
@@ -326,7 +365,12 @@ async def chat(req: ChatRequest):
     client = AsyncOpenAI(api_key=api_key, base_url=base_url)
     messages = [{"role": "system", "content": req.system_prompt}] + req.messages
 
-    tool_schemas = [TOOLS[name]["schema"] for name in req.tools if name in TOOLS]
+    # A persona that can research can also read its earlier research.
+    tool_names = list(req.tools)
+    if "research" in tool_names and "read_research" not in tool_names:
+        tool_names.append("read_research")
+
+    tool_schemas = [TOOLS[name]["schema"] for name in tool_names if name in TOOLS]
 
     calls_made = []   # every tool call for this reply, saved to the tool log at the end
 
@@ -338,7 +382,7 @@ async def chat(req: ChatRequest):
         kwargs = {"model": model, "messages": messages}
         if tool_schemas:
             kwargs["tools"] = tool_schemas
-        response = await client.chat.completions.create(**kwargs)
+        response = await ask_model(client, kwargs, req.provider)
 
         steps.extend(answer_steps(response, round_number))
 
@@ -387,7 +431,7 @@ async def chat(req: ChatRequest):
     if tool_schemas:
         kwargs["tools"]       = tool_schemas
         kwargs["tool_choice"] = "none"
-    response = await client.chat.completions.create(**kwargs)
+    response = await ask_model(client, kwargs, req.provider)
 
     steps.extend(answer_steps(response, MAX_TOOL_ROUNDS + 1))
 

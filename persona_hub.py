@@ -37,7 +37,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from persona_schemas import (
-    CONVERSATION_TIMEOUT, DEFAULT_MODELS, LOG_PROMPTS, NO_SPEECH_FILE,
+    CONVERSATION_TIMEOUT, DATA_DIR, DEFAULT_MODELS, DROPPED_DIR, DROPPED_FONT_DIR,
+    DROPPED_PREFIX, DROPPED_VOICE_DIR, LOG_PROMPTS, NO_SPEECH_FILE,
     PRESET_VOICES, PROVIDER_NAMES, QUIET_REQUESTS,
     REPLY_WAIT, REPLY_WAIT_DEEP, RESEARCH_DEEP_PHRASES, RESEARCH_PRESETS,
     SERVICE_KEY_CHECKS, SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name, load, save,
@@ -48,7 +49,9 @@ import persona_backstage
 import persona_data_window
 import persona_memory_window
 import persona_memory
+import persona_popup
 import persona_prompts
+import persona_research_files
 import persona_text_filter
 
 load_dotenv()   # API keys from .env (mem0's, for persona_memory.py)
@@ -132,20 +135,13 @@ PROVIDER_LABELS = {
     "echo": "internal",
 }
 
-# Voice samples dropped onto a bubble are saved here, one new file per drop,
-# so the original voice files are never overwritten and old drops stay
-# available to switch back to.
-DROPPED_VOICE_DIR = Path(__file__).parent / "audio" / "dropped"
-
 # Longest voice sample a drop may carry. The speech engine reads the whole
 # sample into memory: a 35 MB (three-minute) wav grew the speech service to
 # 16 GB and got it killed, while 10 MB samples are fine.
 MAX_VOICE_BYTES = 12_000_000
 
-# Fonts dropped onto a bubble are copied here, same never-overwrite rule.
-# The first four bytes of a font file say what kind it is.
-DROPPED_FONT_DIR = Path(__file__).parent / "fonts" / "dropped"
-FONT_SIGNATURES  = {
+# The first four bytes of a dropped font file say what kind it is.
+FONT_SIGNATURES = {
     b"\x00\x01\x00\x00": ".ttf",
     b"true":             ".ttf",
     b"OTTO":             ".otf",
@@ -316,6 +312,10 @@ MODE           = "named"   # "named" = wake-word required, "open" = always liste
 IN_CONVERSATION_WITH = []     # named mode: personas the owner is talking with, [] = nobody
 conversation_timer   = None   # threading.Timer that ends the conversation, or None
 replying             = False  # True while /converse has personas thinking or talking
+
+# Held while personas reply, so replies take turns: an alert answer that
+# arrives while Sal is talking waits until she has finished.
+reply_lock = threading.Lock()
 MUTED          = False     # True = ignore voice input; typed input still goes through
 MEM0_ON        = True      # True = mem0 picks memories for each prompt (Settings tab box); on at startup
 RESEARCH_DEPTH = "auto"    # research depth from the Settings tab; "auto" = the persona chooses
@@ -326,6 +326,11 @@ shutdown_timer = None      # pending threading.Timer, or None if no shutdown is 
 
 app = FastAPI(title="Persona Chat", description="AI model habitat")
 app.mount("/ui", StaticFiles(directory=Path(__file__).parent, html=True), name="ui")
+
+# Dropped fonts (and voices) are served from the data folder, outside the
+# repo. persona_install.sh makes the folder; check_dir=False lets the hub
+# start without it, and a drop makes it on first use.
+app.mount("/dropped", StaticFiles(directory=DROPPED_DIR, check_dir=False), name="dropped")
 
 event_queues: list[asyncio.Queue]          = []
 event_loop:   asyncio.AbstractEventLoop | None = None
@@ -338,6 +343,9 @@ async def startup_event():
     event_loop = asyncio.get_running_loop()
 
     start_tailing(emit_log_line)
+
+    # Pop-up alerts kept from before the restart (see persona_popup.py).
+    persona_popup.load()
 
     threading.Thread(target=check_providers, daemon=True).start()
 
@@ -383,6 +391,19 @@ def voice_label(voice: VoiceProfile) -> str:
     return voice.label or Path(voice.sample_file or DEFAULT_VOICE_SAMPLE).stem
 
 
+def font_url(font_path: str) -> str:
+    """
+    Where the chat page loads a persona's font from.
+
+    A dropped font lives in the data folder and is served at /dropped/...;
+    any other path is a repo file, which the page finds next to itself.
+    """
+    if font_path.startswith(DROPPED_PREFIX):
+        return "/" + font_path
+
+    return font_path
+
+
 def display_name(persona_name: str) -> str:
     """What the owner calls a persona: "Sal" for the internal key "default",
     otherwise the key with a capital letter. Matches personaDisplayName() in
@@ -391,6 +412,15 @@ def display_name(persona_name: str) -> str:
         return "Sal"
 
     return persona_name.capitalize()
+
+
+def persona_key(shown_name: str) -> str | None:
+    """The internal key for a display name, e.g. "default" for "Sal"; None if no persona has that name."""
+    for persona_name in state.personas:
+        if display_name(persona_name) == shown_name:
+            return persona_name
+
+    return None
 
 
 def persona_prompt(persona_name: str) -> str:
@@ -472,6 +502,10 @@ def chat_window_focused() -> bool:
         persona_backstage.BACKSTAGE_WINDOW_TITLE,
         persona_memory_window.MEMORY_WINDOW_TITLE,
     )
+
+    # An alert window ("Alert from Sal") counts too.
+    if name.startswith(persona_popup.ALERT_WINDOW_PREFIX):
+        return True
 
     return name == CHAT_WINDOW_TITLE or name in side_windows
 
@@ -619,6 +653,11 @@ def speak(response_text: str, voice_prompt: str) -> None:
     if not SPEECH_INSTALLED:
         return
 
+    # A dropped voice is stored relative to the data folder; speech output
+    # runs in the repo folder, so it needs the full path.
+    if voice_prompt.startswith(DROPPED_PREFIX):
+        voice_prompt = str(DATA_DIR / voice_prompt)
+
     try:
         httpx.post(f"{SPEECH_OUTPUT_URL}/speak", timeout=120.0, json={
             "text":         response_text,
@@ -630,9 +669,11 @@ def speak(response_text: str, voice_prompt: str) -> None:
         emit("log", "speech output failed (" + reason + ") -- no audio for that reply")
 
 
-def say(persona_name: str, text: str) -> None:
+def say(persona_name: str, text: str, shown: str = "") -> None:
     """
     Show text as this persona's reply and speak it in their voice.
+    If shown is given, the bubble shows that instead, and text is only
+    spoken (a short spoken line, with the details on screen).
 
     From now until the audio ends, `speaking` is True (`playing` turns True
     once rendering is done and sound starts), and afterwards the time it
@@ -650,7 +691,8 @@ def say(persona_name: str, text: str) -> None:
     persona = state.personas[persona_name]
     voice   = state.voices.get(persona.voice, state.voices["default"])
 
-    emit_persona_turn(persona_name, text, persona.provider, effective_model(persona), voice_label(voice))
+    bubble_text = shown or text
+    emit_persona_turn(persona_name, bubble_text, persona.provider, effective_model(persona), voice_label(voice))
     last_speaker = display_name(persona_name)
 
     with replies_lock:
@@ -1384,6 +1426,17 @@ class Turn(BaseModel):
     cost:     float | None = None   # dollars; None when the price isn't known
 
 
+class PopupRequest(BaseModel):
+    persona: str                  # display name of the persona sending it, e.g. "Sal"
+    message: str
+    title:   str = ""             # the alert's own heading; the window title stays "Alert from Sal"
+    buttons: list[str] = []       # none given = just "Okay"
+
+
+class PopupAnswer(BaseModel):
+    button: str   # the label of the button the owner pressed
+
+
 @app.get("/state")
 def get_state():
     """Report current mode, the loaded roster, and the active persona's provider/model."""
@@ -1399,7 +1452,7 @@ def get_state():
         "model":                persona.model,
         "loaded_personas":      state.loaded_personas,
         "personas":             list(state.personas),
-        "fonts":                {name: p.font for name, p in state.personas.items() if p.font},
+        "fonts":                {name: font_url(p.font) for name, p in state.personas.items() if p.font},
     }
 
 
@@ -1546,6 +1599,66 @@ def memory_record(record_id: int):
         raise HTTPException(status_code=404, detail="no such memory record")
 
     return record
+
+
+# ─── Pop-up Alerts ────────────────────────────────────────────────────────────
+
+def alert_notice(alert: dict) -> str:
+    """One line for the Trace tab about an alert, e.g. "Sal sent alert 3: Turtles!"."""
+    heading = alert["title"] or alert["message"]
+
+    if alert["state"] == "answered":
+        return alert["persona"] + "'s alert " + str(alert["id"]) + " answered: " + alert["answer"]
+
+    return alert["persona"] + " sent alert " + str(alert["id"]) + ": " + heading
+
+
+@app.post("/popup")
+def popup(req: PopupRequest):
+    """
+    A persona's alert for the owner: kept and saved, a desktop
+    notification sent, and the persona's alert window brought forward.
+    Returns at once, without waiting for the window: the persona's reply
+    may be waiting on this call (see persona_popup.py).
+    """
+    alert = persona_popup.add_alert(req.persona, req.title, req.message, req.buttons)
+
+    persona_popup.notify(alert)
+    emit("popup", alert_notice(alert), persona=alert["persona"], error=False)
+
+    threading.Thread(target=persona_popup.show_window,
+                     args=(alert["persona"], CHAT_WINDOW_TITLE), daemon=True).start()
+
+    return alert
+
+
+@app.get("/popup/{persona}")
+def popup_open(persona: str):
+    """This persona's open alerts, newest first, for its alert window."""
+    return persona_popup.open_alerts(persona)
+
+
+@app.post("/popup/answer/{alert_id}")
+def popup_answer(alert_id: int, req: PopupAnswer):
+    """
+    The owner pressed one of an alert's buttons. The alert is marked
+    answered; when the persona has no open alerts left, its window closes.
+    Then the persona hears the answer and replies, in the background, so
+    the window doesn't wait for it.
+    404 if the alert isn't open, or the button isn't one of its own.
+    """
+    alert = persona_popup.answer_alert(alert_id, req.button)
+    if alert is None:
+        raise HTTPException(status_code=404, detail="no such open alert, or no such button")
+
+    emit("popup", alert_notice(alert), persona=alert["persona"], error=False)
+
+    if not persona_popup.open_alerts(alert["persona"]):
+        persona_popup.close_window(alert["persona"])
+
+    threading.Thread(target=deliver_alert_answer, args=(alert,), daemon=True).start()
+
+    return alert
 
 
 @app.post("/research/{depth}")
@@ -1767,19 +1880,21 @@ async def set_voice(persona_name: str, request: Request, name: str = ""):
     file_name = persona_name + "-" + stamp + ".wav"
     (DROPPED_VOICE_DIR / file_name).write_bytes(body)
 
+    saved_path = DROPPED_PREFIX + "voices/" + file_name
+
     persona = state.personas[persona_name]
     old     = state.voices.get(persona.voice, state.voices["default"])
     state.voices[persona_name] = VoiceProfile(
         name        = persona_name,
-        sample_file = "audio/dropped/" + file_name,
+        sample_file = saved_path,
         speed       = old.speed,
         label       = Path(name).stem,
     )
     persona.voice = persona_name
     save(state)
 
-    print(f"persona {persona_name} voice → audio/dropped/{file_name}")
-    return {"persona": persona_name, "sample_file": "audio/dropped/" + file_name}
+    print(f"persona {persona_name} voice → {saved_path}")
+    return {"persona": persona_name, "sample_file": saved_path}
 
 
 def assign_preset_voice(persona_name: str, preset: str) -> None:
@@ -1867,7 +1982,7 @@ async def save_font(persona_name: str, request: Request, name: str = ""):
     """
     Keep a copy of a font file dropped onto a persona's bubble.
 
-    Files the font under fonts/dropped/ with a timestamped name and records
+    Files the font under DROPPED_FONT_DIR with a timestamped name and records
     the path on the persona. Like a voice drop it lives in memory until
     saved, but unlike a voice drop it is not saved here: say "system persist".
     """
@@ -1884,10 +1999,11 @@ async def save_font(persona_name: str, request: Request, name: str = ""):
     file_name = persona_name + "-" + stamp + "-" + Path(name).stem + extension
     (DROPPED_FONT_DIR / file_name).write_bytes(body)
 
-    state.personas[persona_name].font = "fonts/dropped/" + file_name
+    saved_path = DROPPED_PREFIX + "fonts/" + file_name
+    state.personas[persona_name].font = saved_path
 
-    print(f"persona {persona_name} font → fonts/dropped/{file_name}")
-    return {"persona": persona_name, "saved_file": "fonts/dropped/" + file_name}
+    print(f"persona {persona_name} font → {saved_path}")
+    return {"persona": persona_name, "saved_file": saved_path}
 
 
 @app.post("/stop")
@@ -1940,6 +2056,201 @@ def shutdown():
     return {"ok": True}
 
 
+def reply_as(pname: str, text: str) -> str:
+    """
+    One persona's whole reply to one input: replay of its earlier
+    exchanges, mem0 memories, what it overheard and the time in its
+    prompt; the model call; then remembering, overhearing, saving to mem0
+    and speaking. Returns the reply text ("" if the model said nothing).
+    Who replies is decided before this, by dispatch() or by a delivery
+    straight to one persona.
+    """
+    persona = state.personas[pname]
+
+    emit("inference", "")
+
+    # The persona hears its earlier exchanges again, then the new input.
+    messages = persona_memory.messages_for(pname, text)
+    print(f"[{pname}] replaying {len(messages) - 1} earlier messages")
+
+    # With mem0 on, the memories closest to the input join the system
+    # prompt. Echo never calls a model, so it has no use for them.
+    use_mem0      = MEM0_ON and persona.provider != "echo"
+    system_prompt = persona_prompt(pname)
+
+    if use_mem0:
+        search_text   = persona_memory.without_name(text, persona.wake_words)
+        search        = persona_memory.mem0_search(search_text, mem0_agent_id(pname))
+        system_prompt = system_prompt + persona_memory.memories_block(search["hits"])
+        show_memory_record("search", pname, search)
+
+    # What this persona overheard others say goes last.
+    overheard_count = persona_memory.overheard_kept(pname)
+    if overheard_count:
+        print(f"[{pname}] overheard {overheard_count} exchange(s)")
+        system_prompt = system_prompt + persona_memory.overheard_block(pname)
+
+    # Its research: the newest result in full, older ones by file name.
+    if "research" in persona.tools:
+        system_prompt = system_prompt + persona_research_files.research_block(display_name(pname))
+
+    # Every persona knows the date and time; it's part of the harness.
+    # It goes at the very end, so the unchanging start of the prompt
+    # can still be cached by remote providers.
+    system_prompt = system_prompt + persona_prompts.time_line()
+
+    depth = research_depth_for(text)
+    if depth != "auto":
+        print(f"[{pname}] research depth for this reply: {depth}")
+
+    # Time LLM inference
+    llm_start = time.time()
+
+    try:
+        response = llm(persona, system_prompt, messages, depth)
+    except httpx.HTTPError as problem:
+        reply_failed(pname, text, problem)
+        return ""
+
+    llm_duration = time.time() - llm_start
+
+    persona_memory.remember_exchange(pname, text, response)
+
+    # Everyone else in the room overhears the exchange.
+    # Each one gets a line in hub.log and the Trace tab.
+    listeners = [name for name in state.loaded_personas if name != pname]
+    heard_by  = persona_memory.overhear(listeners, text, display_name(pname), response)
+
+    for listener in heard_by:
+        kept = persona_memory.overheard_kept(listener)
+        line = (display_name(listener) + " overheard " + display_name(pname)
+                + " (" + str(kept) + " kept)")
+        print(line)
+        emit("log", line)
+
+    if use_mem0 and response.strip():
+        threading.Thread(target=save_to_mem0,
+                         args=(pname, text, response), daemon=True).start()
+
+    if response:
+        print(f"[{pname}] > {response} (LLM: {llm_duration:.2f}s)")
+        say(pname, response)
+    return response
+
+
+def reply_failed(pname: str, text: str, problem: httpx.HTTPError) -> None:
+    """
+    A persona's model call failed, so it can't speak for itself. Say so
+    in every way the owner might notice: a red Trace line with the full
+    reason, System speaking a short line with the full reason in its
+    bubble (fixed words: no model is needed), and the window raised.
+
+    Then the failure goes into the persona's own history as its reply,
+    so on its next working turn it knows what happened.
+    """
+    name         = display_name(pname)
+    short, full  = failure_lines(problem)
+    spoken       = name + " couldn't answer: " + short + "."
+    shown        = spoken + " Details: " + full
+
+    print(f"[{pname}] reply failed: {full}")
+    emit("log", name + " couldn't reply: " + full, error=True)
+
+    say(SUMMARY_SPEAKER, spoken, shown=shown)
+    announce_bubble("System", spoken)
+
+    note = "(I couldn't answer this. My model call failed: " + full[:300] + ")"
+    persona_memory.remember_exchange(pname, text, note)
+
+
+def failure_lines(problem: httpx.HTTPError) -> tuple[str, str]:
+    """
+    Two descriptions of why the LLM service call failed: a short one to
+    speak ("the OpenRouter key was refused") and the full one for Trace and
+    the bubble. The LLM service's 502 says which provider failed and how
+    (see ask_model in persona_llm.py); anything else is described here.
+    """
+    if isinstance(problem, httpx.TimeoutException):
+        return "no reply came in time", "no reply within the time limit (" + type(problem).__name__ + ")"
+
+    if not isinstance(problem, httpx.HTTPStatusError):
+        return "the LLM service isn't answering", "the LLM service didn't answer (" + type(problem).__name__ + ")"
+
+    try:
+        detail = problem.response.json()["detail"]
+    except Exception:
+        detail = None
+
+    if not isinstance(detail, dict):
+        status = str(problem.response.status_code)
+        said   = str(detail) if detail else problem.response.text[:200]
+        return "the LLM service gave an error", "the LLM service answered " + status + ": " + said
+
+    provider = detail["provider"]
+    full     = provider + ": " + detail["text"]
+
+    if detail["kind"] == "key_refused":
+        return "the " + provider + " key was refused", full
+
+    if detail["kind"] == "refused":
+        return provider + " refused the request", full
+
+    return provider + " didn't answer", full
+
+
+def deliver_to_persona(pname: str, shown: str, text: str) -> None:
+    """
+    Input for one persona only, from the hub rather than the owner's
+    speech or typing: no wake words, named mode or mute. Used for the
+    owner's answers to alerts; timers will use it too.
+
+    The persona comes into the room if it isn't there, and a conversation
+    with it starts, as if the owner had named it. The chat shows shown as
+    the owner's bubble; the persona gets text, which may say more. Waits
+    its turn if personas are already replying.
+    """
+    global replying
+
+    if pname not in state.loaded_personas:
+        load_persona(pname)
+
+    start_conversation(pname)
+
+    emit("user_turn", shown, speaker="you")
+
+    with reply_lock:
+        replying = True
+
+        try:
+            reply_as(pname, text)
+        finally:
+            replying = False
+            restart_conversation_clock()
+
+    speech_finished()
+
+
+def deliver_alert_answer(alert: dict) -> None:
+    """
+    Tell the persona which button the owner pressed on its alert, as if
+    the owner had said the word. The chat shows just the word; the persona
+    also hears which alert it answers, since it may have several open.
+    """
+    pname = persona_key(alert["persona"])
+    if pname is None:
+        print("alert " + str(alert["id"]) + ": no persona named " + alert["persona"])
+        return
+
+    about = alert["message"]
+    if alert["title"]:
+        about = alert["title"] + ": " + alert["message"]
+
+    text = (alert["answer"] + " (my answer to your alert, sent " + alert["sent_text"]
+            + ": \"" + about + "\")")
+
+    deliver_to_persona(pname, alert["answer"], text)
+
+
 @app.post("/converse")
 def converse(req: ThinkRequest):
     """
@@ -1971,69 +2282,16 @@ def converse(req: ThinkRequest):
     # While the personas think and talk, the conversation's clock waits
     # (see conversation_clock_ran_out). It starts again once they are done,
     # even if a reply failed.
-    replying = True
+    with reply_lock:
+        replying = True
 
-    try:
-        for pname in to_respond:
-            persona = state.personas[pname]
-
-            emit("inference", "")
-
-            # The persona hears its earlier exchanges again, then the new input.
-            messages = persona_memory.messages_for(pname, req.text)
-            print(f"[{pname}] replaying {len(messages) - 1} earlier messages")
-
-            # With mem0 on, the memories closest to the input join the system
-            # prompt. Echo never calls a model, so it has no use for them.
-            use_mem0      = MEM0_ON and persona.provider != "echo"
-            system_prompt = persona_prompt(pname)
-
-            if use_mem0:
-                search_text   = persona_memory.without_name(req.text, persona.wake_words)
-                search        = persona_memory.mem0_search(search_text, mem0_agent_id(pname))
-                system_prompt = system_prompt + persona_memory.memories_block(search["hits"])
-                show_memory_record("search", pname, search)
-
-            # What this persona overheard others say goes last.
-            overheard_count = persona_memory.overheard_kept(pname)
-            if overheard_count:
-                print(f"[{pname}] overheard {overheard_count} exchange(s)")
-                system_prompt = system_prompt + persona_memory.overheard_block(pname)
-
-            depth = research_depth_for(req.text)
-            if depth != "auto":
-                print(f"[{pname}] research depth for this reply: {depth}")
-
-            # Time LLM inference
-            llm_start = time.time()
-            response = llm(persona, system_prompt, messages, depth)
-            llm_duration = time.time() - llm_start
-
-            persona_memory.remember_exchange(pname, req.text, response)
-
-            # Everyone else in the room overhears the exchange.
-            # Each one gets a line in hub.log and the Trace tab.
-            listeners = [name for name in state.loaded_personas if name != pname]
-            heard_by  = persona_memory.overhear(listeners, req.text, display_name(pname), response)
-
-            for listener in heard_by:
-                kept = persona_memory.overheard_kept(listener)
-                line = (display_name(listener) + " overheard " + display_name(pname)
-                        + " (" + str(kept) + " kept)")
-                print(line)
-                emit("log", line)
-
-            if use_mem0 and response.strip():
-                threading.Thread(target=save_to_mem0,
-                                 args=(pname, req.text, response), daemon=True).start()
-
-            if response:
-                print(f"[{pname}] > {response} (LLM: {llm_duration:.2f}s)")
-                say(pname, response)
-            responses.append(response)
-    finally:
-        replying = False
-        restart_conversation_clock()
+        try:
+            for pname in to_respond:
+                response = reply_as(pname, req.text)
+                responses.append(response)
+        finally:
+            replying = False
+            restart_conversation_clock()
 
     total_duration = time.time() - start_time
     print(f"Total converse cycle: {total_duration:.2f}s")
