@@ -391,6 +391,18 @@ def voice_label(voice: VoiceProfile) -> str:
     return voice.label or Path(voice.sample_file or DEFAULT_VOICE_SAMPLE).stem
 
 
+def dropped_file_name(persona_name: str, kind: str, original_name: str, extension: str) -> str:
+    """
+    The file name a dropped voice or font is saved under, e.g.
+    "major-voice_BontempsS3.wav" or "sal-font_Illusion-Regular.otf".
+
+    The persona's shown name, lower case, then the kind, then the dropped
+    file's own name, so the source can still be found. Dropping the same
+    file again gives the same name and replaces the old copy.
+    """
+    return display_name(persona_name).lower() + "-" + kind + "_" + Path(original_name).stem + extension
+
+
 def font_url(font_path: str) -> str:
     """
     Where the chat page loads a persona's font from.
@@ -1856,7 +1868,8 @@ async def set_voice(persona_name: str, request: Request, name: str = ""):
     Swap a persona's voice sample for the wav file in the request body.
 
     The optional "name" query parameter is the file's original name; its stem
-    is shown on the bubble, while the saved copy gets a timestamped name.
+    is shown on the bubble and kept in the saved copy's name (see
+    dropped_file_name).
 
     The persona is not told: its next spoken reply simply comes out in the
     new voice. Gets its own voice profile, so other personas sharing the
@@ -1876,8 +1889,7 @@ async def set_voice(persona_name: str, request: Request, name: str = ""):
                             detail=f"Voice sample is {megabytes:.0f} MB; the limit is {limit:.0f} MB")
 
     DROPPED_VOICE_DIR.mkdir(parents=True, exist_ok=True)
-    stamp     = time.strftime("%Y%m%d-%H%M%S")
-    file_name = persona_name + "-" + stamp + ".wav"
+    file_name = dropped_file_name(persona_name, "voice", name, ".wav")
     (DROPPED_VOICE_DIR / file_name).write_bytes(body)
 
     saved_path = DROPPED_PREFIX + "voices/" + file_name
@@ -1982,7 +1994,7 @@ async def save_font(persona_name: str, request: Request, name: str = ""):
     """
     Keep a copy of a font file dropped onto a persona's bubble.
 
-    Files the font under DROPPED_FONT_DIR with a timestamped name and records
+    Files the font under DROPPED_FONT_DIR (named by dropped_file_name) and records
     the path on the persona. Like a voice drop it lives in memory until
     saved, but unlike a voice drop it is not saved here: say "system persist".
     """
@@ -1995,8 +2007,7 @@ async def save_font(persona_name: str, request: Request, name: str = ""):
         raise HTTPException(status_code=400, detail="Not a font file")
 
     DROPPED_FONT_DIR.mkdir(parents=True, exist_ok=True)
-    stamp     = time.strftime("%Y%m%d-%H%M%S")
-    file_name = persona_name + "-" + stamp + "-" + Path(name).stem + extension
+    file_name = dropped_file_name(persona_name, "font", name, extension)
     (DROPPED_FONT_DIR / file_name).write_bytes(body)
 
     saved_path = DROPPED_PREFIX + "fonts/" + file_name

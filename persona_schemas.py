@@ -35,10 +35,11 @@ DATA_DIR   = Path.home() / ".local" / "share" / "persona"
 
 STATE_FILE = CONFIG_DIR / "state.json"
 
-# Voice samples and fonts dropped onto a bubble are kept here, one new file
-# per drop, so nothing is overwritten and old drops stay available. In
-# state.json their paths start with DROPPED_PREFIX and are read from
-# DATA_DIR, e.g. "dropped/voices/sal-20261216-090000.wav".
+# Voice samples and fonts dropped onto a bubble are kept here, named for the
+# persona and the dropped file (e.g. "major-voice_BontempsS3.wav"), so the
+# same file dropped again replaces its copy. In state.json their paths
+# start with DROPPED_PREFIX and are read from DATA_DIR, e.g.
+# "dropped/voices/major-voice_BontempsS3.wav".
 DROPPED_PREFIX    = "dropped/"
 DROPPED_DIR       = DATA_DIR / "dropped"
 DROPPED_VOICE_DIR = DROPPED_DIR / "voices"

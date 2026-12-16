@@ -24,6 +24,7 @@ plays, the next is rendering, so sound starts after the first chunk's render
 instead of the whole reply's.
 """
 
+import os
 import threading
 import time
 
@@ -92,12 +93,21 @@ VOICE_STATES = {}
 
 
 def voice_state_for(voice_prompt: str):
-    """Return the prepared PocketTTS state for a voice sample, preparing it once."""
+    """
+    Return the prepared PocketTTS state for a voice sample, preparing it once.
 
-    if voice_prompt not in VOICE_STATES:
-        VOICE_STATES[voice_prompt] = MODEL.get_state_for_audio_prompt(voice_prompt)
+    A dropped voice keeps its file name when dropped again, so a sample file
+    is remembered together with the time it was last changed: a replaced
+    file is prepared again instead of playing the old voice.
+    """
+    cache_key = voice_prompt
+    if os.path.isfile(voice_prompt):
+        cache_key = voice_prompt + " changed " + str(os.path.getmtime(voice_prompt))
 
-    return VOICE_STATES[voice_prompt]
+    if cache_key not in VOICE_STATES:
+        VOICE_STATES[cache_key] = MODEL.get_state_for_audio_prompt(voice_prompt)
+
+    return VOICE_STATES[cache_key]
 
 
 # ─── Web Service ─────────────────────────────────────────────────────────────
