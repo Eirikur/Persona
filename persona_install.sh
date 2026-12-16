@@ -5,6 +5,30 @@
 # re-run: each step checks whether it's already done before changing
 # anything.
 
+# ─── Persona's folders ────────────────────────────────────────────────────────
+
+# Settings go in CONFIG_DIR; data Persona builds up and keeps goes in
+# DATA_DIR. These names match persona_schemas.py; change both together.
+# Made here, before the first run, so they can be looked at beforehand.
+CONFIG_DIR="$HOME/.config/persona"
+DATA_DIR="$HOME/.local/share/persona"
+
+PERSONA_FOLDERS="
+$CONFIG_DIR
+$DATA_DIR
+$DATA_DIR/dropped/voices
+$DATA_DIR/dropped/fonts
+"
+
+for folder in $PERSONA_FOLDERS; do
+    if [ -d "$folder" ]; then
+        echo "Folder already there: $folder"
+    else
+        mkdir -p "$folder"
+        echo "Made folder: $folder"
+    fi
+done
+
 # ─── ReSpeaker LED ring: USB access without sudo ─────────────────────────────
 
 RESPEAKER_RULE_FILE="/etc/udev/rules.d/99-persona-respeaker.rules"
