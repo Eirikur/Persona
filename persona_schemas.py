@@ -472,7 +472,7 @@ def save_roster(state: GlobalState) -> None:
 # A setup is a named copy of the whole system state, in the same format as
 # state.json. Say "system persist as <name>" to save one. To start Persona
 # from one, run: ./persona_start.sh --setup <name>
-SETUP_DIR = Path.home() / ".config" / "persona" / "setups"
+SETUP_DIR = CONFIG_DIR / "setups"
 
 
 def clean_setup_name(spoken: str) -> str:
