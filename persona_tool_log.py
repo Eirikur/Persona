@@ -21,13 +21,13 @@ The same file has a second table, turns: one row of numbers per reply
 
 import sqlite3
 import time
-from pathlib import Path
+
+from persona_schemas import DATA_DIR
 
 
 # ─── Configuration ────────────────────────────────────────────────────────────
 
-LOG_DIR  = Path.home() / ".local" / "share" / "persona"
-LOG_FILE = LOG_DIR / "tool_log.db"
+LOG_FILE = DATA_DIR / "tool_log.db"
 
 CREATE_TABLE = """
     CREATE TABLE IF NOT EXISTS tool_calls (
@@ -78,7 +78,7 @@ def save_calls(calls: list[dict], reply: str) -> None:
     now = time.strftime("%Y-%m-%d %H:%M:%S")
 
     try:
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(LOG_FILE)
 
         with connection:
@@ -108,7 +108,7 @@ def save_turn(persona: str, provider: str, model: str, tokens: dict, tool_calls:
     now = time.strftime("%Y-%m-%d %H:%M:%S")
 
     try:
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(LOG_FILE)
 
         with connection:
