@@ -37,7 +37,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from persona_schemas import (
-    CONVERSATION_TIMEOUT, DEFAULT_MODELS, LOG_PROMPTS, NO_SPEECH_FILE,
+    CONVERSATION_TIMEOUT, DATA_DIR, DEFAULT_MODELS, DROPPED_DIR, DROPPED_FONT_DIR,
+    DROPPED_PREFIX, DROPPED_VOICE_DIR, LOG_PROMPTS, NO_SPEECH_FILE,
     PRESET_VOICES, PROVIDER_NAMES, QUIET_REQUESTS,
     REPLY_WAIT, REPLY_WAIT_DEEP, RESEARCH_DEEP_PHRASES, RESEARCH_PRESETS,
     SERVICE_KEY_CHECKS, SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name, load, save,
@@ -134,20 +135,13 @@ PROVIDER_LABELS = {
     "echo": "internal",
 }
 
-# Voice samples dropped onto a bubble are saved here, one new file per drop,
-# so the original voice files are never overwritten and old drops stay
-# available to switch back to.
-DROPPED_VOICE_DIR = Path(__file__).parent / "audio" / "dropped"
-
 # Longest voice sample a drop may carry. The speech engine reads the whole
 # sample into memory: a 35 MB (three-minute) wav grew the speech service to
 # 16 GB and got it killed, while 10 MB samples are fine.
 MAX_VOICE_BYTES = 12_000_000
 
-# Fonts dropped onto a bubble are copied here, same never-overwrite rule.
-# The first four bytes of a font file say what kind it is.
-DROPPED_FONT_DIR = Path(__file__).parent / "fonts" / "dropped"
-FONT_SIGNATURES  = {
+# The first four bytes of a dropped font file say what kind it is.
+FONT_SIGNATURES = {
     b"\x00\x01\x00\x00": ".ttf",
     b"true":             ".ttf",
     b"OTTO":             ".otf",
@@ -333,6 +327,11 @@ shutdown_timer = None      # pending threading.Timer, or None if no shutdown is 
 app = FastAPI(title="Persona Chat", description="AI model habitat")
 app.mount("/ui", StaticFiles(directory=Path(__file__).parent, html=True), name="ui")
 
+# Dropped fonts (and voices) are served from the data folder, outside the
+# repo. persona_install.sh makes the folder; check_dir=False lets the hub
+# start without it, and a drop makes it on first use.
+app.mount("/dropped", StaticFiles(directory=DROPPED_DIR, check_dir=False), name="dropped")
+
 event_queues: list[asyncio.Queue]          = []
 event_loop:   asyncio.AbstractEventLoop | None = None
 
@@ -390,6 +389,19 @@ def effective_model(persona: Persona) -> str:
 def voice_label(voice: VoiceProfile) -> str:
     """The name shown on the bubble: the voice's label if it has one, else its sample file name without directory or extension."""
     return voice.label or Path(voice.sample_file or DEFAULT_VOICE_SAMPLE).stem
+
+
+def font_url(font_path: str) -> str:
+    """
+    Where the chat page loads a persona's font from.
+
+    A dropped font lives in the data folder and is served at /dropped/...;
+    any other path is a repo file, which the page finds next to itself.
+    """
+    if font_path.startswith(DROPPED_PREFIX):
+        return "/" + font_path
+
+    return font_path
 
 
 def display_name(persona_name: str) -> str:
@@ -640,6 +652,11 @@ def speak(response_text: str, voice_prompt: str) -> None:
     """
     if not SPEECH_INSTALLED:
         return
+
+    # A dropped voice is stored relative to the data folder; speech output
+    # runs in the repo folder, so it needs the full path.
+    if voice_prompt.startswith(DROPPED_PREFIX):
+        voice_prompt = str(DATA_DIR / voice_prompt)
 
     try:
         httpx.post(f"{SPEECH_OUTPUT_URL}/speak", timeout=120.0, json={
@@ -1435,7 +1452,7 @@ def get_state():
         "model":                persona.model,
         "loaded_personas":      state.loaded_personas,
         "personas":             list(state.personas),
-        "fonts":                {name: p.font for name, p in state.personas.items() if p.font},
+        "fonts":                {name: font_url(p.font) for name, p in state.personas.items() if p.font},
     }
 
 
@@ -1863,19 +1880,21 @@ async def set_voice(persona_name: str, request: Request, name: str = ""):
     file_name = persona_name + "-" + stamp + ".wav"
     (DROPPED_VOICE_DIR / file_name).write_bytes(body)
 
+    saved_path = DROPPED_PREFIX + "voices/" + file_name
+
     persona = state.personas[persona_name]
     old     = state.voices.get(persona.voice, state.voices["default"])
     state.voices[persona_name] = VoiceProfile(
         name        = persona_name,
-        sample_file = "audio/dropped/" + file_name,
+        sample_file = saved_path,
         speed       = old.speed,
         label       = Path(name).stem,
     )
     persona.voice = persona_name
     save(state)
 
-    print(f"persona {persona_name} voice → audio/dropped/{file_name}")
-    return {"persona": persona_name, "sample_file": "audio/dropped/" + file_name}
+    print(f"persona {persona_name} voice → {saved_path}")
+    return {"persona": persona_name, "sample_file": saved_path}
 
 
 def assign_preset_voice(persona_name: str, preset: str) -> None:
@@ -1963,7 +1982,7 @@ async def save_font(persona_name: str, request: Request, name: str = ""):
     """
     Keep a copy of a font file dropped onto a persona's bubble.
 
-    Files the font under fonts/dropped/ with a timestamped name and records
+    Files the font under DROPPED_FONT_DIR with a timestamped name and records
     the path on the persona. Like a voice drop it lives in memory until
     saved, but unlike a voice drop it is not saved here: say "system persist".
     """
@@ -1980,10 +1999,11 @@ async def save_font(persona_name: str, request: Request, name: str = ""):
     file_name = persona_name + "-" + stamp + "-" + Path(name).stem + extension
     (DROPPED_FONT_DIR / file_name).write_bytes(body)
 
-    state.personas[persona_name].font = "fonts/dropped/" + file_name
+    saved_path = DROPPED_PREFIX + "fonts/" + file_name
+    state.personas[persona_name].font = saved_path
 
-    print(f"persona {persona_name} font → fonts/dropped/{file_name}")
-    return {"persona": persona_name, "saved_file": "fonts/dropped/" + file_name}
+    print(f"persona {persona_name} font → {saved_path}")
+    return {"persona": persona_name, "saved_file": saved_path}
 
 
 @app.post("/stop")

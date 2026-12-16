@@ -35,6 +35,15 @@ DATA_DIR   = Path.home() / ".local" / "share" / "persona"
 
 STATE_FILE = CONFIG_DIR / "state.json"
 
+# Voice samples and fonts dropped onto a bubble are kept here, one new file
+# per drop, so nothing is overwritten and old drops stay available. In
+# state.json their paths start with DROPPED_PREFIX and are read from
+# DATA_DIR, e.g. "dropped/voices/sal-20261216-090000.wav".
+DROPPED_PREFIX    = "dropped/"
+DROPPED_DIR       = DATA_DIR / "dropped"
+DROPPED_VOICE_DIR = DROPPED_DIR / "voices"
+DROPPED_FONT_DIR  = DROPPED_DIR / "fonts"
+
 # When this file exists, this machine is text only: the speech services are
 # not installed, and the hub does not call them. persona_install_units.sh
 # makes it (--no-speech) and removes it (--speech). It is kept apart from
@@ -374,7 +383,7 @@ class Persona:
     provider: str = "cerebras"
     model: str | None = None
     tools: list[str] = field(default_factory=list)   # names into persona_tools.TOOLS
-    font: str = ""    # print font for the bubble text, a path like fonts/dropped/x.ttf; empty = page default
+    font: str = ""    # print font for the bubble text, a path like dropped/fonts/x.ttf; empty = page default
 
 
 @dataclass

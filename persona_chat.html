@@ -945,8 +945,9 @@
 
   // ── font drop: a persona's "print voice" ──
   // The font is loaded into this page only (FontFace API), so it never
-  // touches the system font list. The hub keeps the file in fonts/dropped/
-  // and remembers it on the persona; the page reloads it from there.
+  // touches the system font list. The hub keeps the file in its data folder
+  // (served at /dropped/fonts/) and remembers it on the persona; the page
+  // reloads it from there.
   const personaFontFamily = {};
   let fontDropCount = 0;
 
