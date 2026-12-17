@@ -155,8 +155,10 @@ fi
 # Without a login, speech output fails on every reply with "We could not
 # download the weights for the model with voice cloning".
 #
-# The login needs the user's own account, so this only checks and explains.
-# HF_TOKEN_DIR must match HF_HOME in systemd/user/persona-speech-out.service.
+# The login needs the user's own account, so it's offered, never forced.
+# persona_hf_login.sh does the login itself and can be run again on its
+# own later. HF_TOKEN_DIR must match HF_HOME in
+# systemd/user/persona-speech-out.service.
 
 HF_TOKEN_DIR="$HOME/AImodels"
 
@@ -164,20 +166,19 @@ if [ "$SPEECH" -eq 0 ]; then
     echo "Skipping the Hugging Face login: only speech needs it."
 elif [ -f "$HF_TOKEN_DIR/token" ]; then
     echo "Hugging Face login found."
+elif [ -t 0 ]; then
+    echo
+    echo "Not logged in to Hugging Face on this machine. Speech output can't"
+    echo "use the personas' cloned voices until you are."
+    read -r -p "Log in to Hugging Face now? [y/N] " answer
+    if [ "$answer" = "y" ] || [ "$answer" = "Y" ]; then
+        "$DIR/persona_hf_login.sh"
+    else
+        echo "Skipped. Later, run: $DIR/persona_hf_login.sh"
+    fi
 else
-    echo
-    echo "Warning: not logged in to Hugging Face on this machine."
-    echo "Speech output can't use the personas' cloned voices until you are."
-    echo "Signing in on the website is not enough -- a token file is needed:"
-    echo "  1. Accept the terms at https://huggingface.co/kyutai/pocket-tts"
-    echo "  2. In an ordinary terminal window, run:"
-    echo "       HF_HOME=$HF_TOKEN_DIR uvx hf auth login"
-    echo "     and choose \"Log in with your browser\", or choose \"Paste an"
-    echo "     access token\" and paste a Read token made at"
-    echo "     https://huggingface.co/settings/tokens"
-    echo "  3. Check it worked:  HF_HOME=$HF_TOKEN_DIR uvx hf auth whoami"
-    echo "  4. Then: systemctl --user restart persona-speech-out.service"
-    echo
+    echo "Warning: not logged in to Hugging Face; cloned voices won't work."
+    echo "In a terminal, run: $DIR/persona_hf_login.sh"
 fi
 
 
