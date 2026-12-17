@@ -17,14 +17,17 @@ loaded personas.
 Shared dataclasses and state live in `persona_schemas.py`
 (state file: `~/.config/persona/state.json`).
 
-Run: `./persona_start.sh [--no-voice] [--no-attach]` — tmux session "persona".
+Run: `./persona_start.sh [--no-voice] [--setup NAME]` — starts the systemd
+user units (persona.target); logs go to `logs/`.
 `--no-voice` skips the speech services; use it when verifying hub changes.
 
 Screenshot the chat UI: `./persona_screenshot.sh [output.png]` — headless
 Chromium against its own throwaway profile, same URL and window size as the
 live window. Does not touch the live window, so it's safe to run any time.
 
-One-time system setup: `./persona_install.sh` — udev rules, group
+One-time system setup: `./persona_install.sh [--dependencies]` — the
+programs Persona needs (uv, chromium, ...; asks first, or installs them
+unattended with --dependencies and stops), udev rules, group
 membership, and anything else a plain `uv run` can't handle on its own.
 Safe to re-run; each step checks whether it's already done first.
 
