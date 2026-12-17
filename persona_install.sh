@@ -61,6 +61,18 @@ if ! command -v uv > /dev/null && [ ! -x "$UV_FOLDER/uv" ]; then
     MISSING_UV=1
 fi
 
+# Packages with no command to look for, checked by package name. Speech
+# input's PyAudio has no ready-made wheel on Linux, so uv compiles it,
+# which needs a compiler, Python's headers and PortAudio's headers.
+BUILD_PACKAGES="build-essential python3-dev portaudio19-dev"
+
+for package in $BUILD_PACKAGES; do
+    if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q "ok installed"; then
+        echo "Missing: $package  (needed to build speech input's PyAudio)"
+        MISSING_PACKAGES="$MISSING_PACKAGES $package"
+    fi
+done
+
 if [ -z "$MISSING_PACKAGES" ] && [ "$MISSING_UV" -eq 0 ]; then
     echo "All the programs Persona needs are installed."
     INSTALL_NOW=0
