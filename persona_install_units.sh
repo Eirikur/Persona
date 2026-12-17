@@ -182,14 +182,14 @@ else
 fi
 
 
-# ─── System setup: udev rule, LED ring ───────────────────────────────────────
+# ─── System setup: programs, folders, udev rule, LED ring ────────────────────
 
-# persona_install.sh asks for sudo the first time, for the udev rule. All of
-# it is for the ReSpeaker microphone, so a text-only machine skips it.
+# persona_install.sh offers to install missing programs and makes
+# Persona's folders, which every machine needs. It reads the same no-speech
+# file as this script and skips the speech-only steps (the ReSpeaker udev
+# rule, which asks for sudo, and the LED ring) on a text-only machine.
 
-if [ "$SPEECH" -eq 1 ]; then
-    "$DIR/persona_install.sh"
-fi
+"$DIR/persona_install.sh"
 
 
 # ─── First start: text only ──────────────────────────────────────────────────

@@ -10,6 +10,29 @@
 # --dependencies  installs any missing programs Persona needs without
 #                 asking, then stops. For unattended installs. Without it,
 #                 missing programs are listed and you're asked first.
+#
+# On a text-only machine (persona_install_units.sh --no-speech) the
+# speech-only steps are skipped: the packages for building speech input,
+# the ReSpeaker udev rule and the LED ring.
+
+
+# ─── Settings ────────────────────────────────────────────────────────────────
+
+# Settings go in CONFIG_DIR; data Persona builds up and keeps goes in
+# DATA_DIR. These names match persona_schemas.py; change both together.
+CONFIG_DIR="$HOME/.config/persona"
+DATA_DIR="$HOME/.local/share/persona"
+
+# This file existing is what makes a machine text only. The hub,
+# persona_start.sh and persona_install_units.sh look for the same file.
+NO_SPEECH_FILE="$CONFIG_DIR/no-speech"
+
+if [ -f "$NO_SPEECH_FILE" ]; then
+    SPEECH=0
+    echo "Text only: skipping the speech-only steps."
+else
+    SPEECH=1
+fi
 
 DEPENDENCIES_ONLY=0
 for option in "$@"; do
@@ -66,12 +89,14 @@ fi
 # which needs a compiler, Python's headers and PortAudio's headers.
 BUILD_PACKAGES="build-essential python3-dev portaudio19-dev"
 
-for package in $BUILD_PACKAGES; do
-    if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q "ok installed"; then
-        echo "Missing: $package  (needed to build speech input's PyAudio)"
-        MISSING_PACKAGES="$MISSING_PACKAGES $package"
-    fi
-done
+if [ "$SPEECH" -eq 1 ]; then
+    for package in $BUILD_PACKAGES; do
+        if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q "ok installed"; then
+            echo "Missing: $package  (needed to build speech input's PyAudio)"
+            MISSING_PACKAGES="$MISSING_PACKAGES $package"
+        fi
+    done
+fi
 
 if [ -z "$MISSING_PACKAGES" ] && [ "$MISSING_UV" -eq 0 ]; then
     echo "All the programs Persona needs are installed."
@@ -122,11 +147,8 @@ fi
 
 # ─── Persona's folders ────────────────────────────────────────────────────────
 
-# Settings go in CONFIG_DIR; data Persona builds up and keeps goes in
-# DATA_DIR. These names match persona_schemas.py; change both together.
-# Made here, before the first run, so they can be looked at beforehand.
-CONFIG_DIR="$HOME/.config/persona"
-DATA_DIR="$HOME/.local/share/persona"
+# CONFIG_DIR and DATA_DIR (see Settings above) and the drop folders are
+# made here, before the first run, so they can be looked at beforehand.
 
 PERSONA_FOLDERS="
 $CONFIG_DIR
@@ -143,6 +165,18 @@ for folder in $PERSONA_FOLDERS; do
         echo "Made folder: $folder"
     fi
 done
+
+
+# ─── Text only: nothing more to do ───────────────────────────────────────────
+
+# Everything below is for the ReSpeaker microphone and its LED ring.
+
+if [ "$SPEECH" -eq 0 ]; then
+    echo "Text only: no ReSpeaker udev rule or LED ring."
+    echo "Done."
+    exit 0
+fi
+
 
 # ─── ReSpeaker LED ring: USB access without sudo ─────────────────────────────
 
