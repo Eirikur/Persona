@@ -5,6 +5,9 @@ PartOf=persona.target
 
 [Service]
 SuccessExitStatus=143
+# uv usually lives in ~/.local/bin, which systemd only knows about once
+# someone has logged in to the desktop. Name it here so a boot works too.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/home/eh/Proj/Persona/persona_llm.py
 WorkingDirectory=/home/eh/Proj/Persona
 Restart=always
