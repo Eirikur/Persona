@@ -4,6 +4,109 @@
 # can't handle on its own (udev rules, group membership, etc). Safe to
 # re-run: each step checks whether it's already done before changing
 # anything.
+#
+# Usage: ./persona_install.sh [--dependencies]
+#
+# --dependencies  installs any missing programs Persona needs without
+#                 asking, then stops. For unattended installs. Without it,
+#                 missing programs are listed and you're asked first.
+
+DEPENDENCIES_ONLY=0
+for option in "$@"; do
+    case "$option" in
+        --dependencies)  DEPENDENCIES_ONLY=1 ;;
+        *)
+            echo "Unknown option: $option"
+            exit 1
+            ;;
+    esac
+done
+
+
+# ─── Programs Persona needs ──────────────────────────────────────────────────
+
+# Each line: the command Persona runs, then the apt package that has it.
+# uv is not from apt; it gets Astral's own installer further down.
+APT_DEPENDENCIES="
+chromium     chromium
+xdotool      xdotool
+wmctrl       wmctrl
+notify-send  libnotify-bin
+pactl        pulseaudio-utils
+curl         curl
+fuser        psmisc
+"
+
+# uv's installer puts it in ~/.local/bin, which may not be on PATH yet
+# in this shell, so look there as well.
+UV_FOLDER="$HOME/.local/bin"
+
+MISSING_PACKAGES=""
+
+# Read from a here-string, not a pipe: a piped "while" runs in a subshell,
+# and MISSING_PACKAGES would come back empty.
+while read -r command package; do
+    if [ -z "$command" ]; then
+        continue
+    fi
+    if ! command -v "$command" > /dev/null; then
+        echo "Missing: $command  (apt package $package)"
+        MISSING_PACKAGES="$MISSING_PACKAGES $package"
+    fi
+done <<< "$APT_DEPENDENCIES"
+
+MISSING_UV=0
+if ! command -v uv > /dev/null && [ ! -x "$UV_FOLDER/uv" ]; then
+    echo "Missing: uv  (from Astral's installer, into $UV_FOLDER)"
+    MISSING_UV=1
+fi
+
+if [ -z "$MISSING_PACKAGES" ] && [ "$MISSING_UV" -eq 0 ]; then
+    echo "All the programs Persona needs are installed."
+    INSTALL_NOW=0
+elif [ "$DEPENDENCIES_ONLY" -eq 1 ]; then
+    INSTALL_NOW=1
+elif [ -t 0 ]; then
+    read -r -p "Install the missing programs now? [y/N] " answer
+    if [ "$answer" = "y" ] || [ "$answer" = "Y" ]; then
+        INSTALL_NOW=1
+    else
+        INSTALL_NOW=0
+        echo "Not installing them. Persona won't start properly without them."
+    fi
+else
+    # No one to ask (no terminal) and no --dependencies: only warn.
+    INSTALL_NOW=0
+    echo "Not installing them: run again in a terminal, or with --dependencies."
+fi
+
+if [ "$INSTALL_NOW" -eq 1 ] && [ -n "$MISSING_PACKAGES" ]; then
+    if command -v apt-get > /dev/null; then
+        echo "Installing$MISSING_PACKAGES (needs sudo)..."
+
+        # Unattended, there may be no terminal: tell apt not to ask
+        # package questions, which would only print warnings anyway.
+        if [ "$DEPENDENCIES_ONLY" -eq 1 ]; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y $MISSING_PACKAGES
+        else
+            sudo apt-get install -y $MISSING_PACKAGES
+        fi
+    else
+        echo "No apt-get here. Install these with your package manager:$MISSING_PACKAGES"
+    fi
+fi
+
+# curl may only just have been installed above, so uv comes second.
+if [ "$INSTALL_NOW" -eq 1 ] && [ "$MISSING_UV" -eq 1 ]; then
+    echo "Installing uv into $UV_FOLDER..."
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+fi
+
+if [ "$DEPENDENCIES_ONLY" -eq 1 ]; then
+    echo "Done (dependencies only)."
+    exit 0
+fi
+
 
 # ─── Persona's folders ────────────────────────────────────────────────────────
 
@@ -70,6 +173,7 @@ PartOf=persona.target
 
 [Service]
 SuccessExitStatus=143
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=$DIR/persona_led_ring.py
 WorkingDirectory=$DIR
 Restart=always

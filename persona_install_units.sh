@@ -62,10 +62,12 @@ fi
 # ─── Prerequisites: warn about missing commands ──────────────────────────────
 
 # Nothing here installs packages -- it only tells you what's missing.
-# uv builds each service's Python environment on first run.
+# persona_install.sh, run at the end, offers to install them.
+# uv builds each service's Python environment on first run; its installer
+# puts it in ~/.local/bin, so look there too.
 
-for command in uv ollama curl xdotool chromium fuser; do
-    if ! command -v "$command" > /dev/null; then
+for command in uv chromium xdotool wmctrl notify-send pactl curl fuser; do
+    if ! command -v "$command" > /dev/null && [ ! -x "$HOME/.local/bin/$command" ]; then
         echo "Warning: '$command' is not installed -- Persona needs it."
     fi
 done
