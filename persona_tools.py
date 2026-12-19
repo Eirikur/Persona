@@ -6,6 +6,8 @@ persona_llm.py looks them up by name and knows nothing else about them.
 
 To add a tool: write a function that takes the call's arguments (a dict)
 and returns a string result, write its schema, and add both to TOOLS.
+A tool that must know which persona called it (popup, below) also takes
+the persona's display name, and its TOOLS entry has "needs_persona": True.
 
 A tool whose source gives structured data (research, below) may instead
 return a dict: {"text": what the persona reads, "data": the full structure}.
@@ -305,6 +307,65 @@ READ_RESEARCH_SCHEMA = {
 }
 
 
+# ─── Pop-up Alert ─────────────────────────────────────────────────────────────
+
+HUB_URL = "http://127.0.0.1:8400"
+
+
+def popup(args: dict, persona: str) -> str:
+    """
+    Show the owner an alert from this persona: a card in the persona's
+    "Alert from Sal" window, plus a desktop notification (see
+    persona_popup.py). Needs the persona's name, so its TOOLS entry has
+    "needs_persona". The owner's button press comes back to the persona
+    later, as a new turn, not as this tool's result.
+    """
+    message = args.get("message", "")
+    title   = args.get("title", "")
+    buttons = args.get("buttons") or []
+
+    # A model may send one button as a plain string instead of a list.
+    if isinstance(buttons, str):
+        buttons = [buttons]
+
+    if not message:
+        return "No alert shown: the popup tool needs a message."
+
+    request = {"persona": persona, "message": message, "title": title, "buttons": buttons}
+    answer  = httpx.post(HUB_URL + "/popup", json=request, timeout=5.0)
+    answer.raise_for_status()
+    alert = answer.json()
+
+    shown_buttons = " / ".join(alert["buttons"])
+
+    return ("Alert " + str(alert["id"]) + " is showing on the owner's screen, with "
+            + "buttons " + shown_buttons + ". When the owner presses one, you will "
+            + "hear which, as a new turn. Don't say they have answered until then.")
+
+
+POPUP_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "popup",
+        "description": ("Show the owner an alert window on screen, with a desktop "
+                        "notification. Use it for things the owner must not miss, "
+                        "or when they need to answer by pressing a button. The "
+                        "owner's answer comes back to you later as a new turn."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "message": {"type": "string", "description": "What the alert says, in a sentence or two."},
+                "title":   {"type": "string", "description": "A short heading for the alert, e.g. \"Dentist\"."},
+                "buttons": {"type": "array", "items": {"type": "string"},
+                            "description": ("Button labels, e.g. [\"Leaving now\", \"Postpone\"]. "
+                                            "Leave out for a single Okay.")},
+            },
+            "required": ["message"],
+        },
+    },
+}
+
+
 # ─── Registry ──────────────────────────────────────────────────────────────────
 
 TOOLS = {
@@ -312,4 +373,5 @@ TOOLS = {
     "news_read":     {"schema": NEWS_READ_SCHEMA,     "run": news_read},
     "research":      {"schema": RESEARCH_SCHEMA,      "run": research},
     "read_research": {"schema": READ_RESEARCH_SCHEMA, "run": read_research},
+    "popup":         {"schema": POPUP_SCHEMA,         "run": popup, "needs_persona": True},
 }

@@ -127,7 +127,11 @@ def run_tool_call(call, persona: str, question: str, calls_made: list, research_
     tool = TOOLS.get(call.function.name)
     if tool:
         try:
-            output = tool["run"](args)
+            # A tool that acts for its persona (popup) is told which one.
+            if tool.get("needs_persona"):
+                output = tool["run"](args, persona)
+            else:
+                output = tool["run"](args)
         except Exception as problem:
             reason = type(problem).__name__ + ": " + str(problem)
             print(f"tool {call.function.name} crashed: {reason}")
