@@ -12,6 +12,10 @@ persona's own prompt comes first (who it is), then a blank line, then the
 template's (what it shares with the others built from it).
 One level only: a template's own "template" file is not followed.
 
+After those come the prompts every persona shares: each .md file in
+~/.config/persona/shared/ (SHARED_PROMPTS_DIR), in name order, e.g.
+shorthand.md for the owner's terse way of speaking.
+
 The files are read on every reply, so a saved edit is used by the next
 one, with no restart.
 
@@ -22,7 +26,7 @@ whole persona into state.json, and the files' text must not end up there.
 from datetime import datetime
 from pathlib import Path
 
-from persona_schemas import PERSONAS_DIR, PROMPT_FILE_NAME, TEMPLATE_FILE_NAME, Persona
+from persona_schemas import PERSONAS_DIR, PROMPT_FILE_NAME, TEMPLATE_FILE_NAME, SHARED_PROMPTS_DIR, Persona
 
 
 # ─── Reading Files ────────────────────────────────────────────────────────────
@@ -100,6 +104,37 @@ def template_prompt(folder: str) -> tuple[str, list[str]]:
     return text, []
 
 
+# ─── Prompts Shared by Every Persona ──────────────────────────────────────────
+
+def shared_prompts() -> tuple[str, list[str]]:
+    """
+    The text of every .md file in SHARED_PROMPTS_DIR, in name order,
+    joined with blank lines, plus any problems. No folder, or an empty
+    one, gives ("", []).
+
+    Names starting with "." are skipped: Emacs keeps a lock file named
+    ".#shorthand.md" while a file is being edited.
+    """
+    if not SHARED_PROMPTS_DIR.is_dir():
+        return "", []
+
+    texts    = []
+    problems = []
+
+    for path in sorted(SHARED_PROMPTS_DIR.glob("*.md")):
+        if path.name.startswith("."):
+            continue
+
+        text, problem = read_text(path)
+
+        if problem:
+            problems.append(problem)
+        if text:
+            texts.append(text)
+
+    return "\n\n".join(texts), problems
+
+
 # ─── The Whole Prompt ─────────────────────────────────────────────────────────
 
 def base_prompt(persona: Persona, folder: str) -> tuple[str, list[str]]:
@@ -109,17 +144,23 @@ def base_prompt(persona: Persona, folder: str) -> tuple[str, list[str]]:
     well). folder is the persona's display name in lower case.
 
     The persona's own prompt comes first, so it says who it is before
-    anything else, then a blank line, then the template's prompt, if any.
+    anything else. Then, each after a blank line: the template's prompt,
+    if any, and the prompts every persona shares, if any.
     """
     own,      own_problems      = own_prompt(persona, folder)
     template, template_problems = template_prompt(folder)
+    shared,   shared_problems   = shared_prompts()
 
-    problems = own_problems + template_problems
+    problems = own_problems + template_problems + shared_problems
 
-    if not template:
-        return own, problems
+    parts = [own]
 
-    return own + "\n\n" + template, problems
+    if template:
+        parts.append(template)
+    if shared:
+        parts.append(shared)
+
+    return "\n\n".join(parts), problems
 
 
 # ─── The Time ─────────────────────────────────────────────────────────────────

@@ -77,6 +77,11 @@ PROMPT_FILE_NAME = "prompt.md"
 # notes/2026-11-24-persona-prompt-files-and-templates.md).
 TEMPLATE_FILE_NAME = "template"
 
+# Prompt files shared by every persona: each .md file in this folder is
+# joined into every persona's prompt, in name order. Hand-written, kept
+# outside the repo because some of it may be private. See persona_prompts.py.
+SHARED_PROMPTS_DIR = CONFIG_DIR / "shared"
+
 # One JSON file per provider: what each of its models cost at the last
 # startup check, in dollars per token (see persona_prices.py).
 PRICE_DIR = DATA_DIR / "prices"
