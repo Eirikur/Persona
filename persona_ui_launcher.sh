@@ -9,9 +9,12 @@ until curl -sf http://127.0.0.1:8400/openapi.json >/dev/null 2>&1; do
 done
 
 # Cleanup existing windows/processes
-# Window titles are now "Persona Chat" / "Persona Logs" / "Persona Settings"
-# (they used to all be "Sal") -- match on the common "Persona" prefix.
-timeout 2 xdotool search --name 'Persona' windowclose 2>/dev/null || true
+# Only Persona's own page titles, matched whole: a looser match such as
+# 'Persona' also closes any terminal whose title mentions the project
+# (Claude Code names its terminal after the session, e.g. "Persona timer
+# design"), which killed Claude Code twice on 2026-12-19.
+PERSONA_WINDOWS='^Persona (Chat|Backstage|Data|Memory)$'
+timeout 2 xdotool search --name "$PERSONA_WINDOWS" windowclose 2>/dev/null || true
 pkill -TERM -f 'persona_chat' 2>/dev/null
 sleep 0.5
 pkill -KILL -f 'persona_chat' 2>/dev/null
