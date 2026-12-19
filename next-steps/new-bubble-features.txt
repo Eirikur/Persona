@@ -1,0 +1,7 @@
+An information line below the bubble, just like the one above the bubble that we have today.
+My ideas for what goes there:
+Elapsed time in inference. Number of tool calls, Number (which number?) of tokens used. Cost for the inference.
+I don't know how tool results are processed, that may mean that multiple inference stages happen and we have to add up the times and the costs.
+
+This is small print like the existing above-bubble line. I don't expect labels. It's an expert/debugging/observing feature.
+Eventually, there'll be settings to enable/disable each line.

@@ -1,0 +1,10 @@
+Internet-Access-Tests
+Is IP4 enabled?
+Is IP6 enabled?
+
+IP4 stuff for now:
+Get DNS fqdn.
+Ping time to selected DNS, Google, mit.edu
+Bandwith to Rsync.net (via some form of loopback? Maybe the slowness is their storage) SSH key is in place there.
+Bandwidth to eirikur.net, same question about network bandwidth vs storage speed. Don't leave files there.
+  Needs ssh access set up...

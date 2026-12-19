@@ -1,0 +1,35 @@
+A new window that shows what models are available, from our caches of the models available at each provider.
+I suppose we should do a refresh before displaying the window.
+Your input on this design is very welcome. I'm not very confident about this in terms of usability.
+
+First: Local becomes a provider. Well, actually, I think we have Ollama as a provider.
+I'd leave it in but call it Local:interrogate it's list of models as done for the cloud providers.
+I think that Local:Lemonade and Local:Unsloth become local providers. I hate that Local: prefix noise.
+How about just boldface for the provider if it is local? I'm going to propose boldface for new models except in the "New" table,
+and strikethrough for models that are no longer available. The no longer available models will vanish
+when we do a refresh of our cached lists, this means no housekeeping or new-flag or gone-flag. Simple.
+
+It has a tab bar like the chat window. Tabs that I know of today:
+"Newest" Newest N models, N becomes a setting, sorted by most recent at top. Provider is shown to the right of the name on the same line.
+   I suppose this means that we sort by recency.
+"All" By Model, a full list sorted alphabetically. Provider on the same line.
+2) By Provider, just vertical sections with a blank line or two between providers. Sorted alphabetically.
+
+
+That's the informative side of the models window. I also want an easy way to say
+"Oh, that one looks interesting, I want to try it. Let's hook it up to a persona.
+
+Futures for discussion, not implementation:
+1) Single or double-click on the model name opens an info. page in a browser. That can be my default web browser or another Chrome frame. I don't know which is better.
+   Info pages are at the provider, or found on Hugging Face.
+
+2) Assigning a new model to a persona:
+ This probably shouldn't be an easy way to break an existing persona.
+A right-click menu should offer to clone an existing persona as
+Sal-Test, say, assigning this model as the model. I think the test
+models do not persist across restarts.  This supports my idea of
+having a chat room with two personas that differ only in their model,
+in open-mode, so that both respond and I can compare what
+happens. Hmm, this might get into personas responding to each
+other. This is not a social mode. It's only for me to see what's
+different. It might require a new mode.

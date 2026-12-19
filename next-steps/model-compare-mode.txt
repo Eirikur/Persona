@@ -1,0 +1,8 @@
+Maybe this should be its own window. I don't think I need it at the same time as chat, but I can envision a workflow of chatting with a persona such as System,
+and asking for two models (with default personas, named persona1 and and persona2) to be compared. This creates a new window which you'll create by creating new HTML page
+base on the existing chat room.
+
+Comparison mode: Wider window, Multiple personas side by side, probably a maximum of three. The bubble mechanism stays the same.
+On this page/window, the new "comparison room" is in open mode so that I can paste  or type a single prompt and compare the outputs.
+
+

@@ -1,0 +1,1322 @@
+ ▐▛███▛█   Claude Code v2.1.345
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Proj/Persona
+
+  ⎿  SessionStart:startup says: Cognee cloud memory connecting in the 
+     background; captures are queued.
+     Last session: Cognee saved 22 entries; 1 improves landed; 1 distillation 
+     entries confirmed; recall hit rate 3/3 (100%).
+
+❯ Hi, I've got a couple of Persona problems. 1) Please make the mem0 on setting 
+  be the default.  2) Please look at my current prompts to Sal and what is      
+  going on with them. She failed silently on the first difficult research       
+  question (find a hypothesis expressed only in one new book) and then seems to 
+  have failed on a "What happened?" followup.                                   
+
+● I'll start by getting oriented: the git state, the uncommitted change in
+  persona_schemas.py, and where the mem0 setting lives.
+
+● Bash(git status --short && git diff persona_schemas.py && ls prompts/
+      personas/ personas/*/ && grep -n -i "mem0" persona_schemas.py | head -40)
+  ⎿   M persona_schemas.py
+     ?? add-lemonade-provider.txt
+     ?? audio/dropped/
+     … +53 lines (ctrl+o to expand)
+
+● The uncommitted change to persona_schemas.py is only a removed trailing space,
+  likely from Emacs, so I'm leaving it alone. Next I'm finding where the mem0
+  on/off flag is stored and how it's loaded at startup. · summary
+
+  Listed 1 directory (ctrl+o to expand)
+
+● Bash(sed -n 315,330p persona_hub.py && sed -n 1435,1460p persona_hub.py &&
+      grep -n "MEM0_ON\|startup default\|start muted" persona_hub.py)
+  ⎿  MODE           = "named"   # "named" = wake-word required, "open" = al
+     ways listening
+     IN_CONVERSATION_WITH = []     # named mode: personas the owner is talk
+     … +45 lines (ctrl+o to expand)
+
+● The mem0 setting is a single line: MEM0_ON = False at persona_hub.py:324. Now
+  for Sal. I'll read her prompt files and then the hub log from the failed
+  research question.
+
+● Bash(echo "=== al ===" && cat personas/al/prompt.md && echo "=== sal ===" &&
+      cat personas/sal/prompt.md && echo "=== diff sal prompt.md~ ===" && diff
+      personas/sal/pr…)
+  ⎿  === al ===
+     You are a helpful voice assistant and a skilled general researcher.
+     Keep responses short and conversational —
+     … +33 lines (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● There it is: both turns ended with HTTP 500 from the LLM service (port 8401).
+  Next I'll look at the full traceback, then at what llm.log recorded at that
+  moment.
+
+● Bash(sed -n 36700,36760p logs/hub.log && echo ---- && sed -n 36790,36812p
+      logs/hub.log && echo ---- && sed -n 36900,36940p logs/hub.log)
+  ⎿    File "/home/eh/.cache/uv/environments-v2/persona-hub-4e109b26d341a01
+     1/lib/python3.14/site-packages/fastapi/routing.py", line 175, in app
+         await wrap_app_handling_exceptions(app, request)(scope, receive, s
+     … +108 lines (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● The LLM service log shows a 401 "User not found" error, which means OpenRouter
+  doesn't recognize the API key. I'm checking which provider Sal uses and what
+  the startup provider check reported. · summary
+
+● Bash(sed -n 36625,36656p logs/hub.log | grep -v "GET \|POST /recording"; echo
+      ----; python3 -c "
+      import json; s=json.load(open('/home/eh/.config/persona/state.json')…)
+  ⎿  INFO:     Waiting for application startup.
+     Warming up LLM for default (openrouter)...
+     LLM warmup failed: All connection attempts failed
+     … +58 lines (ctrl+o to expand)
+
+● Sal runs gpt-oss-120b on OpenRouter, and the startup check reported OK even
+  though every chat call returned 401 User not found. I suspect that check
+  doesn't validate the key, so I'm inspecting how persona_llm.py loads it and
+  querying OpenRouter about that key directly. · summary
+
+  Listed 1 directory (ctrl+o to expand)
+
+● Bash(awk -F= '/^OPENROUTER_API_KEY=/{v=substr($0,index($0,"=")+1); print
+      "length:", length(v), "prefix:", substr(v,1,8)}' .env; set -a; . ./.env;
+      set +a; curl -s -o…)
+  ⎿  Error: Exit code 1
+     length: 73 prefix: sk-or-v1
+     key check HTTP 401
+     {"error":{"message":"User not found.","code":401}}
+     ActiveEnterTimestamp=Sun 2026-12-13 20:38:47 EST
+
+● OpenRouter is rejecting the key in .env with a 401 "User not found", so it was
+  likely revoked on their side. I'm checking what happens with mem0 on and no
+  key present before flipping that flag. · summary
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● mem0's search and save already stop cleanly when there's no key
+  (persona_memory.py:223 and :339), so turning it on by default is safe. Making
+  the one-line change:
+
+● Update(persona_hub.py)
+  ⎿  Added 1 line, removed 1 line
+      321  # arrives while Sal is talking waits until she has finished.
+      322  reply_lock = threading.Lock()
+      323  MUTED          = False     # True = ignore voice input; typed 
+           input still goes through
+      324 -MEM0_ON        = False     # True = mem0 picks memories for ea
+          -ch prompt (Settings tab box)                                  
+      324 +MEM0_ON        = True      # True = mem0 picks memories for ea
+          +ch prompt (Settings tab box); on at startup                   
+      325  RESEARCH_DEPTH = "auto"    # research depth from the Settings 
+           tab; "auto" = the persona chooses
+      326  shutdown_timer = None      # pending threading.Timer, or None 
+           if no shutdown is queued
+      327 
+
+● Last check: does the Settings tab read the box's state from the hub, or does
+  the page start it unticked on its own?
+
+● Bash(grep -n -i "mem0" persona_chat.html | head -15; sed -n 1370,1385p
+      persona_hub.py)
+  ⎿  653:      <label for="setting-mem0">memory</label>
+     654:      <input id="setting-mem0" type="checkbox">
+     655:      <span class="setting-note">mem0 picks what to remember (rece
+     … +22 lines (ctrl+o to expand)
+
+● Advising using Opus 5.5
+  ⎿  ✔ Advisor has reviewed the conversation and will apply the feedback
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● I made the mem0 change. Sal's failures weren't caused by her prompts:
+  OpenRouter is rejecting your API key. Nothing is committed and I haven't
+  restarted anything.
+
+  1) mem0 is on by default
+
+  persona_hub.py:324 now reads MEM0_ON = True. The Settings tab takes its box
+  state from the hub, so the box will start ticked. Your MEM0_API_KEY is in
+  .env, so the box won't look ticked while mem0 does nothing. The change takes
+  effect the next time the hub restarts.
+
+  2) What happened to Sal
+
+  The key. Both of your turns failed before Sal said anything. Sal is the
+  default persona, running gpt-oss-120b on OpenRouter. Every request she made
+  got this reply:
+
+  401 - User not found.
+
+  I asked OpenRouter about the key in .env directly and got the same 401. That
+  means the key has been revoked or deleted on OpenRouter's side; it isn't a
+  typo. .env was last changed today at 03:33.
+
+  Why startup still said "OpenRouter: OK, 466 models". The provider check only
+  fetches OpenRouter's model list, and OpenRouter serves that list without
+  checking the key. So the green line proved the address works, not the key.
+
+  Why it was silent. When the LLM service fails, the hub's /converse returns an
+  error code and the chat window shows nothing. The failed turn also isn't
+  saved. So when you said "sal, i saw no result?", the log shows replaying 0 
+  earlier messages: Sal had no record of the question. Even with a working key,
+  she couldn't have known what you meant.
+
+  Your prompts are fine. Al's shared prompt plus Sal's two lines are what they
+  should be.
+
+  ★ Insight ─────────────────────────────────────
+  - A health check that uses a public endpoint only tests the address. To test a
+    key, the check has to call something that needs the key, such as
+    OpenRouter's GET /api/v1/key.
+  - One fault looked like two problems. Because the failed turn wasn't saved,
+    the follow-up question had nothing to refer to.
+    ─────────────────────────────────────────────────
+
+  What you need to do
+
+  1. Get a new key at openrouter.ai and put it in .env as OPENROUTER_API_KEY.
+  2. Then restart only the LLM service and the hub, which also brings in the
+     mem0 change. A full restart with --no-voice would stop speech.
+  3. Before trying the whole stack, I'd send one test request straight to the
+     LLM service on port 8401. The key error could have been hiding a second
+     problem with the model name gpt-oss-120b.
+
+  Fixes I can make (I'll wait for your go-ahead)
+
+  - No more silent failures: when a reply fails, System says something like "Sal
+    can't reach OpenRouter: key rejected" and suggests the fix. The failed
+    question could also be saved, so "what happened?" makes sense to Sal.
+  - A better startup check: the OpenRouter check would test the key, not just
+    the model list.
+  - Optional prompt line: tell Sal to say plainly when research finds nothing.
+    That would help with questions about new or obscure books.
+
+  Should I commit only the persona_hub.py mem0 change to time-awareness, leaving
+  persona_schemas.py and the untracked files out of it?
+
+✻ Cogitated for 1m 51s · done 8:52 PM
+❯ Okay, I broke something experimenting with OpenRouter. Please reset that to   
+  Cerebras after we make things more robust. I would commit the mem0 setting to 
+  main. Here's what I would like you to do: 1) At startup, for each provider    
+  with an API key, test the key with a fast operation of some kind, something   
+  that required authorization 2) Yes, I want the persona to report when nothing 
+  is found using the research tool. Could we put that in the tool instead of    
+  the persona's prompt? It's not something they need on each turn. The tool     
+  could respond with something and the persona could respond to the user. I     
+  don't know how to do your                                                     
+  3. Before trying the whole stack, I'd send one test request straight to the   
+       LLM service on port 8401. The key error could have been hiding a second  
+       problem with the model name gpt-oss-120b.                                
+
+● Your message was cut off after "I don't know how to do your" step 3. I'll take
+  that as "please do it yourself": I'll run the direct test on port 8401 once
+  Sal is back on Cerebras.
+
+  Here's the order I'll work in, one step at a time:
+  1. Commit the mem0 change to main.
+  2. Make the startup check test each provider's key.
+  3. Make the research tool report when it finds nothing.
+  4. Switch Sal back to Cerebras and test port 8401 directly.
+
+  To start step 1, I'll check how main differs from this branch around that
+  line.
+
+● Bash(git log --oneline -3 main && git log --oneline main..time-awareness | wc
+      -l && git show main:persona_hub.py | grep -n "^MEM0_ON" && git diff main
+      -- persona_sch…)
+  ⎿  d9838be Remove the owner's old notes files; CLAUDE.md no longer points
+      to claude.txt
+     c10209a Notes: plan to merge no-speech (with mem0-layers) into main
+     … +11 lines (ctrl+o to expand)
+
+● I'm committing the change on time-awareness, then cherry-picking it onto main
+  in a temporary worktree so the live hub's files stay untouched. · summary
+
+● Write(notes/2026-12-13-mem0-default-to-main.md)
+  ⎿  Wrote 27 lines to notes/2026-12-13-mem0-default-to-main.md
+       1 # mem0 on by default — commit to main (2026-12-13)
+       2 
+       3 ## Change
+       4 
+       5 `persona_hub.py`: `MEM0_ON = True` (was False). The Settings box
+          follows
+       6 the hub's /state, so it starts ticked. MEM0_API_KEY is present i
+         n .env.
+       7 
+       8 ## Git plan
+     … +19 lines (ctrl+o to expand)
+
+● Bash(git add persona_hub.py && git commit -q -m "mem0 on by default at
+      startup…)
+  ⎿  Auto-merging persona_hub.py
+     [main 412edf6] mem0 on by default at startup
+      Date: Sun Dec 13 21:03:21 2026 -0500
+     … +6 lines (ctrl+o to expand)
+
+● Step 1 is finished, with main at 412edf6 and time-awareness at 4916853, both
+  carrying the mem0 change, and nothing pushed. I'm now reading the existing
+  provider check for step 2, the startup key check. · summary
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bash(sed -n 55,75p persona_llm.py && sed -n 400,500p persona_llm.py && sed -n
+      750,830p persona_hub.py)
+  ⎿  PROVIDERS = {
+         "ollama":     ("http://localhost:11434/v1",  None,               D
+     EFAULT_MODELS["ollama"]),
+     … +193 lines (ctrl+o to expand)
+
+● I'll test which providers reject a bad key on the /models endpoint, using a
+  deliberately fake key for each so no real credentials are sent. · summary
+
+● Bash(for u in https://api.cerebras.ai/v1/models
+      https://openrouter.ai/api/v1/models https://api.openai.com/v1/models
+      https://openrouter.ai/api/v1/key; do printf "%-4…)
+  ⎿  https://api.cerebras.ai/v1/models        401
+     https://openrouter.ai/api/v1/models      200
+     https://api.openai.com/v1/models         401
+     https://openrouter.ai/api/v1/key         401
+
+● OpenRouter is the only provider whose model list answers with a fake key, so
+  I'm adding a small table of providers with an endpoint that really checks the
+  key (OpenRouter's GET /api/v1/key) and setting the status to key_rejected when
+  that call is refused, leaving it alone if there's no answer. · summary
+
+● Update(persona_llm.py)
+  ⎿  Added 8 lines
+      437          page = await client.models.list()
+      438          answer["models"] = [model.id for model in page.data]
+      439 
+      440 +        refusal = await key_refusal(provider, api_key)        
+      441 +        if refusal:                                           
+      442 +            if has_key:                                       
+      443 +                answer["status"] = "key_rejected"             
+      444 +            else:                                             
+      445 +                answer["status"] = "no_key"                   
+      446 +            answer["reason"] = refusal                        
+      447 +                                                              
+      448      except (openai.AuthenticationError, openai.PermissionDenie
+           dError) as refused:
+      449          if has_key:
+      450              answer["status"] = "key_rejected"
+
+● Update(persona_llm.py)
+  ⎿  Added 36 lines
+      465      return answer
+      466 
+      467 
+      468 +# ─── Key Check ──────────────────────────────────────────────
+          +───────────────────                                           
+      469 +                                                              
+      470 +# Most providers refuse to list their models without a good ke
+          +y, so the                                                     
+      471 +# model list proves the key as well. These don't: their model 
+          +list is                                                       
+      472 +# public. For them the key is tested with a call of its own th
+          +at needs it.                                                  
+      473 +KEY_CHECK_URLS = {                                            
+      474 +    "openrouter": "https://openrouter.ai/api/v1/key",   # desc
+          +ribes the key itself; free                                    
+      475 +}                                                             
+      476 +                                                              
+      477 +                                                              
+      478 +async def key_refusal(provider: str, api_key: str) -> str:    
+      479 +    """                                                       
+      480 +    For a provider whose model list is public, ask it about th
+          +e key.                                                        
+      481 +    Returns words for the refusal if the provider refused the 
+          +key, or ""                                                    
+      482 +    if it accepted it. Also "" when the provider needs no extr
+          +a check, or                                                   
+      483 +    the check got no answer: a network hiccup shouldn't look l
+          +ike a bad key.                                                
+      484 +    """                                                       
+      485 +    if provider not in KEY_CHECK_URLS:                        
+      486 +        return ""                                             
+      487 +                                                              
+      488 +    headers = {"Authorization": "Bearer " + api_key}          
+      489 +                                                              
+      490 +    try:                                                      
+      491 +        async with httpx.AsyncClient(timeout=MODEL_LIST_TIMEOU
+          +T) as client:                                                 
+      492 +            reply = await client.get(KEY_CHECK_URLS[provider],
+          + headers=headers)                                             
+      493 +                                                              
+      494 +    except httpx.HTTPError as problem:                        
+      495 +        print(f"key check for {provider}: no answer: {type(pro
+          +blem).__name__} {problem}")                                   
+      496 +        return ""                                             
+      497 +                                                              
+      498 +    if reply.status_code in (401, 403):                       
+      499 +        return "key check refused, " + str(reply.status_code) 
+          ++ ": " + reply.text[:200]                                     
+      500 +                                                              
+      501 +    return ""                                                 
+      502 +                                                              
+      503 +                                                              
+      504  async def fetch_prices(provider: str) -> dict:
+      505      """
+      506      This provider's prices as {model: {"in": ..., "out": ...}}
+           , in dollars
+
+● I'll test the new fetch_models code for each provider on its own first, using
+  the LLM service's Python and the real .env, before restarting anything. 
+  · summary
+
+● Bash(/home/eh/.cache/uv/environments-v2/persona-llm-f7638a5a0da76572/bin/pytho
+      n -c "
+      import asyncio, persona_llm…)
+  ⎿  ollama | unreachable | 0 models | Connection error. (http://localhost:
+     11434/v1)
+     openai | key_rejected | 0 models | Error code: 401 - Incorrect API key
+     … +5 lines (ctrl+o to expand)
+
+● The check works: OpenRouter now reports key_rejected while Cerebras is still
+  OK, and it also shows your OpenAI key is rejected. I'm committing this step
+  next. · summary
+
+● Bash(git add persona_llm.py && git commit -q -m "Provider check tests the key
+      where the model list is public…)
+  ⎿  8733c7e Provider check tests the key where the model list is public
+
+● Step 3 is the research tool. Here is what it currently returns:
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bash(sed -n 100,256p persona_tools.py; grep -n "research" persona_schemas.py |
+      head)
+  ⎿      try:
+             finished = subprocess.run(
+                 [program, section], capture_output=True, text=True, timeou
+     … +164 lines (ctrl+o to expand)
+
+● The tool currently returns short errors for missing keys, timeouts and bad
+  statuses, but it doesn't catch connection errors, which would crash the reply,
+  and it doesn't check for empty search results. I'm planning to add a note to
+  the persona in those cases so it can tell you when research comes up empty. 
+  · summary
+
+● Update(persona_tools.py)
+  ⎿  Added 22 lines, removed 4 lines
+      203              timeout = timeout,
+      204          )
+      205      except httpx.TimeoutException:
+      206 -        return "Research (" + depth + ") timed out after " + s
+          -tr(timeout) + " seconds."                                     
+      206 +        return ("Research (" + depth + ") timed out after " + 
+          +str(timeout) + " seconds. "                                   
+      207 +                + RESEARCH_TELL_OWNER)                        
+      208 
+      209 +    except httpx.HTTPError as problem:                        
+      210 +        return ("Research could not reach Perplexity: " + type
+          +(problem).__name__ + ". "                                     
+      211 +                + RESEARCH_TELL_OWNER)                        
+      212 +                                                              
+      213      if reply.status_code != 200:
+      209 -        return "Research failed: " + str(reply.status_code) + 
+          -" " + reply.text[:200]                                        
+      214 +        return ("Research failed: " + str(reply.status_code) +
+          + " " + reply.text[:200] + " "                                 
+      215 +                + RESEARCH_TELL_OWNER)                        
+      216 
+      217      response = reply.json()
+      218      answer   = research_answer(response)
+     ...
+      222      # persona would read those out loud, so they come out of t
+           he answer;
+      223      # the numbered list below keeps which sources were used.
+      224      marker = r"\[(web:)?\d+\]"
+      219 -    answer = re.sub(marker, "", answer)                       
+      225 +    answer = re.sub(marker, "", answer).strip()               
+      226 
+      221 -    lines = [answer, "", "Sources:"]                          
+      227 +    # Nothing found: say so first, so the persona reports it r
+          +ather than                                                    
+      228 +    # filling the gap with a guess.                           
+      229 +    if not answer and not sources:                            
+      230 +        text = ("Research found nothing: no answer and no sour
+          +ces for "                                                     
+      231 +                + repr(query) + ". " + RESEARCH_TELL_OWNER)   
+      232 +        return {"text": text, "data": response}               
+      233 +                                                              
+      234 +    lines = []                                                
+      235 +    if not sources:                                           
+      236 +        lines = ["Note: research found no sources for this, so
+          + the answer below "                                           
+      237 +                 + "is unsupported. Tell the owner no sources 
+          +were found.", ""]                                             
+      238 +                                                              
+      239 +    lines = lines + [answer, "", "Sources:"]                  
+      240      for source in sources:
+      241          lines.append(str(source.get("id")) + ". " + (source.ge
+           t("title") or "")
+      242                       + " (" + (source.get("date") or "no date"
+           ) + ") " + (source.get("url") or ""))
+
+● Update(persona_tools.py)
+  ⎿  Added 6 lines
+      154 
+      155  # ─── Research (Perplexity Agent API) ────────────────────────
+           ──────────────────
+      156 
+      157 +# Added to a research result that failed or found nothing. The
+          + persona                                                      
+      158 +# sees it only on those turns, so it needn't sit in every prom
+          +pt.                                                           
+      159 +RESEARCH_TELL_OWNER = ("Tell the owner plainly that the resear
+          +ch came up empty, "                                           
+      160 +                       + "and don't answer from guesswork inst
+          +ead.")                                                        
+      161 +                                                              
+      162 +                                                              
+      163  def research_sources(response: dict) -> list[dict]:
+      164      """Every source Perplexity's searches found, from all its 
+           search_results items, in id order."""
+      165      sources = []
+
+● I'll adjust the wording so it also fits timeouts and failures, not only empty
+  results:
+
+● Update(persona_tools.py)
+  ⎿  Added 2 lines, removed 2 lines
+      156 
+      157  # Added to a research result that failed or found nothing. The
+            persona
+      158  # sees it only on those turns, so it needn't sit in every prom
+           pt.
+      159 -RESEARCH_TELL_OWNER = ("Tell the owner plainly that the resear
+          -ch came up empty, "                                           
+      160 -                       + "and don't answer from guesswork inst
+          -ead.")                                                        
+      159 +RESEARCH_TELL_OWNER = ("Tell the owner plainly that the resear
+          +ch didn't find "                                              
+      160 +                       + "an answer, and why, and don't answer
+          + from guesswork instead.")                                    
+      161 
+      162 
+      163  def research_sources(response: dict) -> list[dict]:
+
+● Next I'll test all four cases without calling Perplexity. This swaps in fake
+  replies for the HTTP call: empty, answer without sources, a normal answer, and
+  a connection error.
+● Bash(PPLX_API_KEY=fake
+      /home/eh/.cache/uv/environments-v2/persona-llm-f7638a5a0da76572/bin/python
+      -c "
+      import httpx, persona_tools as t…)
+  ⎿  == empty ==
+      Research found nothing: no answer and no sources for 'Gordon hypothes
+     is'. Tell the owner plainly that the research didn't find an answer, a
+     … +17 lines (ctrl+o to expand)
+
+● All four cases come out as intended. The stray space in X . comes from
+  removing the source markers, and it was already there before. Committing:
+
+● Bash(git add persona_tools.py && git commit -q -m "Research tool tells the
+      persona when it found nothing…)
+  ⎿  aa86081 Research tool tells the persona when it found nothing
+
+● Step 4 is switching Sal back to Cerebras. You've said state.json shouldn't be
+  hand-edited, so I'll look for the hub's own way to change a persona's
+  provider:
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bash(sed -n 1760,1800p persona_hub.py; grep -n "def save_state\|def save\b"
+      persona_schemas.py persona_hub.py | head -3; grep -n
+      "openrouter\|cerebras" persona_schem…)
+  ⎿      emit("playback_start", "")
+         return {"ok": True}
+     … +46 lines (ctrl+o to expand)
+
+● The routes act on the active persona, and Sal's model gpt-oss-120b suggests
+  only the provider changed. Next I'll confirm Cerebras offers that model and
+  that Sal is the active persona. · summary
+
+● Bash(cat ~/.config/persona/model_lists/cerebras.json 2>/dev/null | head -c
+      300; ls ~/.config/persona/ | head; echo; curl -s -m 5 localhost:8400/state
+      | python3 -c "i…)
+  ⎿  alerts.json
+     assets
+     chromium
+     … +7 lines (ctrl+o to expand)
+
+  Listed 1 directory (ctrl+o to expand)
+
+● Bash(/home/eh/.cache/uv/environments-v2/persona-hub-4e109b26d341a011/bin/pytho
+      n -c "
+      import persona_model_lists as m; print(m.list_file('cerebras'));
+      print(m.load_li…)
+  ⎿  /home/eh/.local/share/persona/model_lists/cerebras.json
+     ['gpt-oss-120b', 'inkling-2-small', 'qwen-3.8-27b']
+
+● Cerebras offers gpt-oss-120b, so only the provider changes; I'll switch it
+  through the hub's /provider route, since the hub writes state.json itself. 
+  · summary
+
+● Bash(curl -s -m 5 -X POST localhost:8400/provider/cerebras; echo; curl -s -m 5
+      localhost:8400/state | python3 -c "import json,sys;
+      s=json.load(sys.stdin); print({k:s…)
+  ⎿  {
+       "active_persona": "default",
+       "provider": "cerebras"
+     … +3 lines (ctrl+o to expand)
+
+● Sal is on Cerebras now. Next is the direct test of the LLM service you asked
+  about. I'll check the request shape it expects first:
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bash(curl -s -m 60 -w "\nHTTP %{http_code}, %{time_total}s\n" -X POST
+      localhost:8401/v1/chat/completions -H "Content-Type: application/json" -d
+      '{"provider":"cerebra…)
+  ⎿  {"id":"chatcmpl-3ddcec43-2a8c-4039-8e77-e29ef396f705","choices":[{"fin
+     ish_reason":"stop","index":0,"logprobs":null,"message":{"content":"Gre
+     etings and warm wishes today.","refusal":null,"role":"assistant","anno
+     … +6 lines (ctrl+o to expand)
+
+● Sal's reply came back through Cerebras with no tool errors, so I'm treating
+  that direct curl as the step 3 check: one request straight to the LLM service,
+  bypassing the hub, speech and chat window. · summary
+
+● Advising using Opus 5.5
+  ⎿  ✔ Advisor has reviewed the conversation and will apply the feedback
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● That confirms Sal's model was gpt-oss-120b before the experiment as well, so
+  changing only the provider fully undoes the OpenRouter switch. I'll add the
+  outcome to the plan note and commit it:
+
+● Bash(cat >> notes/2026-12-13-mem0-default-to-main.md <<'EOF'…)
+  ⎿  1dc49ee Notes: mem0 default, key check, research nothing-found, Sal ba
+     ck on Cerebras
+  ⎿  Updated notes/2026-12-13-mem0-default-to-main.md +12
+      25  - Cause of the 2026-12-13 silent failure: OpenRouter key reject
+          ed
+      26    (401 "User not found"); the model-list check passed because O
+          penRouter's
+      27    /models needs no key.
+      28 +                                                               
+      29 +## Outcome                                                     
+      30 +                                                               
+      31 +- mem0 default: main 412edf6, time-awareness 4916853. Not pushe
+         +d.                                                             
+      32 +- Key check (time-awareness 8733c7e): OpenRouter now shows key_
+         +rejected.                                                      
+      33 +  The OpenAI key is also rejected (no persona uses it).        
+      34 +  Not checked at startup yet: PPLX_API_KEY (research), MEM0_API
+         +_KEY.                                                          
+      35 +- Research tool note when nothing is found (time-awareness aa86
+         +081).                                                          
+      36 +- Sal (`default`) back to cerebras / gpt-oss-120b via POST /pro
+         +vider/cerebras;                                                
+      37 +  direct 8401 chat test answered.                              
+      38 +- Needs restarts to take effect: persona-llm, then the hub.    
+      39 +- Still open: a failed reply is silent (500, nothing on screen,
+         + not replayed).                                                
+
+● All four steps are done and committed, and the direct test worked: Sal
+  answered through Cerebras. The new code isn't running yet, though. The running
+  services still have the old code until they're restarted.
+
+  1. mem0 on by default is committed to main (412edf6) and to time-awareness
+     (4916853). Nothing is pushed.
+  2. The startup check now tests the OpenRouter key. I tried each provider with
+     a fake key: Cerebras and OpenAI already refuse it when listing models, so
+     their keys were being tested. OpenRouter's model list answers anyone, so it
+     now also asks about the key itself, which is free and fast. A test run
+     shows OpenRouter as key_rejected. Your OpenAI key is also rejected; it
+     stays quiet because no persona uses OpenAI.
+  3. The research tool says when it found nothing. When a search finds nothing,
+     finds no sources, times out or fails, the result now starts with a note
+     telling the persona to say so plainly rather than guess. Since the note
+     comes inside the tool result, Sal only sees it on those turns, not in every
+     prompt. A dropped connection to Perplexity no longer crashes the whole
+     reply. I tested all four cases with fake replies, not live searches.
+  4. Sal is back on Cerebras with gpt-oss-120b, which is what she ran before the
+     OpenRouter experiment. I switched her through the hub's own provider
+     setting, not by editing state.json.
+
+  The test you asked about: I sent one request straight to the LLM service on
+  port 8401, skipping the hub and the chat window. Sal answered through
+  Cerebras.
+
+  Commits 2 and 3 and the plan note (notes/2026-12-13-mem0-default-to-main.md)
+  are only on time-awareness.
+
+  ★ Insight ─────────────────────────────────────
+  - "Did we get a list back?" isn't a key test when the list is public. Each
+    provider needs a check that must be refused when the key is bad. That's why
+    it's a small table (KEY_CHECK_URLS) rather than one rule for all.
+  - A note inside the tool result reaches Sal only when research comes up empty.
+    A rule in her prompt would cost tokens on every turn.
+    ─────────────────────────────────────────────────
+
+  Still open:
+  - The Perplexity key (PPLX_API_KEY) and the mem0 key aren't tested at startup.
+    They aren't LLM providers, so testing them needs a separate check. I can
+    add it if you'd like.
+  - A failed reply is still silent: nothing shows on screen, and the turn isn't
+    saved for Sal to look back on. That's why "what happened?" got nowhere. You
+    haven't said yes to that fix yet.
+  - Do you want commits 2 and 3 on main too?
+
+  To make the changes take effect, I would restart the LLM service first, then
+  the hub. Each would be restarted on its own; I wouldn't use --no-voice, so
+  speech keeps running.
+
+  Shall I restart the LLM service and then the hub now?
+
+✻ Worked for 3m 8s · done 9:06 PM
+
+❯ Yes to commits 2 and 3 on main, they are infrastructure reliability. Please   
+  do test Perplexity key and Mem0 key at startup. Mem0 depends on OpenAI right  
+  now, but we'll test OpenAI as a provider at startup so that's going to be     
+  okay, right?                                                                  
+
+● Short answer: not quite. mem0 doesn't use the OpenAI key in your .env. With
+  bring-your-own-key, mem0 keeps its own copy of the key, entered in mem0's
+  dashboard, and calls OpenAI from its servers. So:
+
+  - Our OpenAI startup check tests the copy in .env. If you pasted the same key
+    into mem0, a rejection here is a strong hint that mem0's copy is dead too,
+    but it isn't proof either way.
+  - That matters right now, because the .env OpenAI key is being rejected. If
+    it's the one you gave mem0, mem0's saves may be failing or falling back to
+    the free limits.
+  - A mem0 key check proves the mem0 key, not mem0's OpenAI key. The only sure
+    test would be a real save, and that writes a memory. I'll look for something
+    safer after the main job.
+
+  First, the cherry-pick: commits 2 and 3 go onto main, the same way as before.
+
+● Bash(WT=/tmp/claude-1000/s/303608093507/scratchpad/main-wt && git worktree add
+      -q $WT main && git -C $WT cherry-pick 8733c7e aa86081 && git worktree
+      remove $WT && gi…)
+  ⎿  [main 32bcd49] Provider check tests the key where the model list is pu
+     blic
+      Date: Sun Dec 13 21:04:02 2026 -0500
+     … +9 lines (ctrl+o to expand)
+
+● Both commits are now on main and nothing is pushed. Next, I need an endpoint
+  for each service that needs the key but costs nothing. I'll try a few
+  candidates with a fake key:
+
+● Bash(for u in https://api.perplexity.ai/models
+      https://api.perplexity.ai/v1/models https://api.perplexity.ai/v1/agent
+      https://api.mem0.ai/v1/ping/ https://api.mem0.a…)
+  ⎿  https://api.perplexity.ai/models           GET  -> 404
+
+     https://api.perplexity.ai/v1/models        GET  -> 401
+     … +22 lines (ctrl+o to expand)
+
+● Both services reject a fake key, so I'll test your real keys next with free
+  GET calls; I won't print them. · summary
+● Bash(set -a; . ./.env; set +a; curl -s -m 10 -o /dev/null -w "perplexity
+      models: %{http_code} %{time_total}s\n" -H "Authorization: Bearer
+      $PPLX_API_KEY" https://api.…)
+  ⎿  perplexity models: 200 0.105747s
+     {
+       "status": "ok",
+     … +5 lines (ctrl+o to expand)
+
+● Both real keys check in about 0.1 s each, so startup stays fast. I'm finding
+  where the provider check thread starts so the new key check also runs when
+  that thread exits early. · summary
+
+● Bash(grep -n "check_providers" persona_hub.py; sed -n 338,360p persona_hub.py;
+      grep -n "^PROVIDER_CHECK_WAIT\|^PRICE_URLS\|^PROVIDER_NAMES"
+      persona_schemas.py person…)
+  ⎿  349:    threading.Thread(target=check_providers, daemon=True).start()
+     750:def check_providers() -> None:
+     @app.on_event("startup")
+     … +25 lines (ctrl+o to expand)
+
+● Bash(sed -n 60,105p persona_schemas.py; sed -n 715,749p persona_hub.py; grep
+      -n "^import\|^from" persona_hub.py | head -30)
+  ⎿  # into state.json once main can carry the field (see
+     # notes/2026-11-24-persona-prompt-files-and-templates.md).
+     TEMPLATE_FILE_NAME = "template"
+     … +106 lines (ctrl+o to expand)
+
+● Now the code. As CLAUDE.md asks, the table of services goes in
+  persona_schemas.py and the logic goes in the hub. Here is the table, placed
+  just after the provider tables:
+
+● Update(persona_schemas.py)
+  ⎿  Added 10 lines
+       99      "openrouter": "OpenRouter",
+      100  }
+      101 
+      102 +# Keys for services that aren't LLM providers. At startup each
+          + is tested                                                    
+      103 +# with a free call that needs the key: a bad key there is refu
+          +sed.                                                          
+      104 +# Perplexity is the research tool. mem0's own OpenAI key (brin
+          +g-your-own-key)                                               
+      105 +# is kept on mem0's side, so no call from here can test it.   
+      106 +#                   env var          URL that needs the key   
+          +              how the key is sent                             
+      107 +SERVICE_KEY_CHECKS = {                                        
+      108 +    "Perplexity": ("PPLX_API_KEY", "https://api.perplexity.ai/
+          +v1/models", "Bearer "),                                       
+      109 +    "mem0":       ("MEM0_API_KEY", "https://api.mem0.ai/v1/pin
+          +g/",        "Token "),                                        
+      110 +}                                                             
+      111 
+      112 +                                                              
+      113  # ─── News Sources ───────────────────────────────────────────
+           ──────────────────
+      114 
+      115  # The news command-line tools persona_tools.news_read can run.
+            Each entry names
+
+● Bash(sed -n 38,44p persona_hub.py)
+  ⎿  from persona_schemas import (
+         CONVERSATION_TIMEOUT, DEFAULT_MODELS, LOG_PROMPTS, NO_SPEECH_FILE,
+         PRESET_VOICES, PROVIDER_NAMES, QUIET_REQUESTS,
+     … +6 lines (ctrl+o to expand)
+
+● The hub needs os and the new table imported. Then it gets the check itself,
+  which runs right after the startup waits, before the LLM-service fetch that
+  can return early:
+
+● Update(persona_hub.py)
+  ⎿  Added 1 line, removed 1 line
+      39      CONVERSATION_TIMEOUT, DEFAULT_MODELS, LOG_PROMPTS, NO_SPEEC
+          H_FILE,
+      40      PRESET_VOICES, PROVIDER_NAMES, QUIET_REQUESTS,
+      41      REPLY_WAIT, REPLY_WAIT_DEEP, RESEARCH_DEEP_PHRASES, RESEARC
+          H_PRESETS,
+      42 -    SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name
+         -, load, save,                                                  
+      42 +    SERVICE_KEY_CHECKS, SPEECH_EVENT_TYPES, Persona, VoiceProfi
+         +le, clean_setup_name, load, save,                              
+      43      save_roster, save_setup,
+      44  )
+      45  from persona_scripts import SCRIPTS, script_output
+
+● Update(persona_hub.py)
+  ⎿  Added 1 line
+      21  import asyncio
+      22  import json
+      23  import logging
+      24 +import os                                                      
+      25  import re
+      26  import subprocess
+      27  import sys
+
+● Update(persona_hub.py)
+  ⎿  Added 4 lines
+      769      if SPEECH_INSTALLED:
+      770          wait_until(lambda: answers_http(SPEECH_OUTPUT_URL + "/
+           docs"), PROVIDER_CHECK_WAIT)
+      771 
+      772 +    # First the keys that don't go through the LLM service, so
+          + they are                                                     
+      773 +    # still checked if the LLM service doesn't answer.        
+      774 +    check_service_keys()                                      
+      775 +                                                              
+      776      try:
+      777          # Up to 10 s per model list and 10 s per price list, o
+           ne provider
+      778          # after another, so allow well over a minute.
+
+● Update(persona_hub.py)
+  ⎿  Added 43 lines
+      824          say_summary(" ".join(spoken))
+      825 
+      826 
+      827 +def check_service_keys() -> None:                             
+      828 +    """                                                       
+      829 +    At startup, test the keys of services that aren't LLM prov
+          +iders                                                         
+      830 +    (SERVICE_KEY_CHECKS in persona_schemas.py): Perplexity for
+          + the research                                                 
+      831 +    tool, and mem0. Each gets one free call that needs its key
+          +. A refused                                                   
+      832 +    key goes to TRACE as an error. A missing key, or no answer
+          +, is noted                                                    
+      833 +    without the error mark: a network hiccup shouldn't look li
+          +ke a bad key.                                                 
+      834 +    """                                                       
+      835 +    for name in SERVICE_KEY_CHECKS:                           
+      836 +        key_env, url, scheme = SERVICE_KEY_CHECKS[name]       
+      837 +        text, serious = service_key_result(name, key_env, url,
+          + scheme)                                                      
+      838 +        print(text)                                           
+      839 +        emit("log", text, error=serious)                      
+      840 +                                                              
+      841 +                                                              
+      842 +def service_key_result(name: str, key_env: str, url: str, sche
+          +me: str) -> tuple[str, bool]:                                 
+      843 +    """                                                       
+      844 +    Test one service's key with one call to a URL that needs i
+          +t. Returns                                                    
+      845 +    the line for TRACE, and whether it counts as an error (onl
+          +y a refused                                                   
+      846 +    key does).                                                
+      847 +    """                                                       
+      848 +    key = os.environ.get(key_env, "")                         
+      849 +    if not key:                                               
+      850 +        return "service " + name + ": no key (" + key_env + " 
+          +in .env)", False                                              
+      851 +                                                              
+      852 +    headers = {"Authorization": scheme + key}                 
+      853 +                                                              
+      854 +    try:                                                      
+      855 +        reply = httpx.get(url, headers=headers, timeout=10.0) 
+      856 +    except httpx.HTTPError as problem:                        
+      857 +        return "service " + name + ": no answer -- " + type(pr
+          +oblem).__name__, False                                        
+      858 +                                                              
+      859 +    if reply.status_code in (401, 403):                       
+      860 +        text = ("service " + name + ": key_rejected -- "      
+      861 +                + str(reply.status_code) + " " + reply.text[:2
+          +00])                                                          
+      862 +        return text, True                                     
+      863 +                                                              
+      864 +    if reply.status_code != 200:                              
+      865 +        return "service " + name + ": unexpected answer " + st
+          +r(reply.status_code), False                                   
+      866 +                                                              
+      867 +    return "service " + name + ": key OK", False              
+      868 +                                                              
+      869 +                                                              
+      870  def check_prices(provider: str, name: str, prices: dict, model
+           s_in_use: set) -> list[str]:
+      871      """
+      872      Keep one provider's fresh prices (persona_prices.py) and r
+           eport any
+
+● I'll test the new function with real keys, a fake key, and a missing key. It's
+  imported into a throwaway Python process; the running hub isn't touched.
+
+● Bash(timeout 60
+      /home/eh/.cache/uv/environments-v2/persona-hub-4e109b26d341a011/bin/python
+      -c "
+      import os, persona_hub as h…)
+  ⎿  ('service Perplexity: key OK', False)
+     ('service Perplexity: key_rejected -- 401 {"error":{"message":"Invalid
+      API key provided. Ensure your API key is correct and active.","type":
+     … +11 lines (ctrl+o to expand)
+
+● All six cases are correct. Committing needs care, because persona_schemas.py
+  still has your unrelated trailing-space change. I'll stage only my part of
+  that file:
+
+● Bash(S=/tmp/claude-1000/s/303608093507/scratchpad && git diff
+      persona_schemas.py > $S/full.patch && python3 - "$S" <<'EOF'
+      import sys, re…)
+  ⎿  2 hunks, 1 mine
+      persona_hub.py     | 50 +++++++++++++++++++++++++++++++++++++++++++++
+     ++++-
+     … +4 lines (ctrl+o to expand)
+
+● Only my part is staged; your trailing-space change is still unstaged. Next
+  I'll commit, then cherry-pick to main as well, since this is the same
+  infrastructure-reliability work:
+
+● Bash(git commit -q -m "Startup check tests the Perplexity and mem0 keys…)
+  ⎿  Auto-merging persona_hub.py
+     Auto-merging persona_schemas.py
+     [main c4984de] Startup check tests the Perplexity and mem0 keys
+     … +6 lines (ctrl+o to expand)
+
+● Next I'll check whether mem0's OpenAI key is working by reading the log for
+  recent saves. · summary
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bash(grep -n "event_id\|\"status\"" persona_memory.py | head; sed -n
+      17820,17840p logs/hub.log | grep -i mem0)
+  ⎿  337:    Returns {"event_id": "" if none, "error": "" or what went wron
+     g}.
+     340:        return {"event_id": "", "error": "skipped: no MEM0_API_KEY
+     … +14 lines (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+❯ I also want the silent failure fix, particularly the in-tool version. Please  
+  show that to me in Emacs before I approve it. I just want to understand how   
+  the effect is achieved. Explaining it to me here is okay, too.                
+
+● The mem0 saves in the log all succeeded, but none have run since the last
+  restart, so the key isn't confirmed yet; the first real save after restart
+  will tell. Next I'll read the llm() call, reply_as, and the replay save path
+  before touching the silent-failure fix. · summary
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bash(sed -n 520,620p persona_hub.py; sed -n 700,725p persona_hub.py)
+  ⎿      if not NOTIFY_ON_BUBBLE:
+             return
+     … +123 lines (ctrl+o to expand)
+● Bash(sed -n 2035,2215p persona_hub.py; sed -n 70,100p persona_memory.py)
+  ⎿  def reply_as(pname: str, text: str) -> str:
+         """
+         One persona's whole reply to one input: replay of its earlier
+     … +208 lines (ctrl+o to expand)
+
+● Before writing the proposal, I need to know whether System's spoken
+  announcements also show up as a chat bubble:
+
+● Bash(grep -n "^SUMMARY_SPEAKER\|^def say(" persona_hub.py; sed -n "$(grep -n
+      '^def say(' persona_hub.py | cut -d: -f1),+30p" persona_hub.py; grep -n
+      "async def chat\…)
+  ⎿  108:SUMMARY_SPEAKER = "system"   # persona whose voice speaks script r
+     esults (SAY: lines)
+     654:def say(persona_name: str, text: str) -> None:
+     … +44 lines (ctrl+o to expand)
+
+● Emacs's server isn't running, so I'll write the proposal to a file you can
+  open directly. I'm next looking at where the LLM service makes the model call,
+  to find the real cause of the "key rejected" error. · summary
+
+● Bash(sed -n 294,330p persona_llm.py)
+  ⎿  @app.post("/v1/chat/completions")
+     async def chat(req: ChatRequest):
+         """Return a completion in OpenAI's response shape, from a real pro
+     … +33 lines (ctrl+o to expand)
+
+● Now I'll write the proposal down as a note you can open in Emacs. It contains
+  the exact code I'd add; nothing in the code files changes.
+
+● Write(notes/2026-12-13-silent-failure-proposal.md)
+  ⎿  Wrote 135 lines to notes/2026-12-13-silent-failure-proposal.md
+       1 # Proposal: a failed reply is never silent (2026-12-13)
+       2 
+       3 Status: PROPOSAL ONLY. Nothing here is in the code yet; waiting
+         for approval.
+       4 
+       5 ## What happens today
+       6 
+       7 When the model call fails (bad key, provider down, LLM service d
+         own):
+       8 
+     … +127 lines (ctrl+o to expand)
+
+● The Perplexity and mem0 key checks are built and committed. The silent-failure
+  fix is written up as a proposal for you to read; none of it is in the code
+  yet. Nothing is pushed, and nothing has been restarted, so none of today's
+  code is running yet.
+
+  Done
+
+  - Commits 2 and 3 are on main.
+  - Perplexity and mem0 keys are checked at startup. Each gets one free call
+    that refuses a bad key: Perplexity's GET /v1/models and mem0's GET 
+    /v1/ping/. Both of your real keys pass in about 0.1 s.
+    - A rejected key shows as a red line in Trace.
+    - A missing key or no answer is noted without the red mark, so a network
+      hiccup doesn't look like a bad key.
+    - I tested real, fake and missing keys for both services, and all six gave
+      the right result.
+    - This check runs before the LLM-service check, so it still happens if that
+      service is down.
+    - It's on time-awareness (d4b84db) and main (c4984de). Your trailing-space
+      change in persona_schemas.py stays uncommitted.
+
+  Your mem0 question
+
+  Checking OpenAI at startup doesn't cover mem0's use of OpenAI. With
+  bring-your-own-key, mem0 keeps its own copy of the key in its dashboard and
+  calls OpenAI from its servers. The check tests the copy in .env. The .env
+  OpenAI key is being rejected right now, so if mem0 holds the same key, mem0's
+  saves may fail.
+
+  Every save in the log so far succeeded, but none has run since mem0 was last
+  turned on. After the restart, watch the first save: mem0 decided (SUCCEEDED)
+  is fine, while FAILED points at the key stored at mem0.
+
+  The silent-failure fix, explained
+
+  The full code is in notes/2026-12-13-silent-failure-proposal.md. I couldn't
+  open it in Emacs for you because the Emacs server isn't running (M-x 
+  server-start would allow that next time).
+
+  Why Sal can't report this herself. The research fix works because the tool
+  fails while the model still works, so the tool can hand Sal a note. Here the
+  model is what failed, so Sal can't speak this turn. Someone who doesn't need a
+  model has to report it: System, saying fixed words. That only needs
+  text-to-speech.
+
+  How it's done, in three parts:
+  1. Pass the real reason along. The LLM service currently lets the provider's
+     error escape, and the hub gets a bare 500 with no explanation. It would
+     catch the error and send back the text, for example "OpenRouter refused:
+     401 User not found."
+  2. The hub catches the failure. In reply_as(), a new reply_failed() would:
+     - add a red line to Trace;
+     - have System say and show "Sal couldn't answer, because…";
+     - raise the window and send a desktop notification;
+     - then let the turn finish normally instead of with a 500.
+  3. The in-tool part. The failure is written into Sal's own history as her
+     reply: "(I couldn't answer this. My model call failed: …)". On her next
+     working turn she sees it in her replayed history, the way she sees a tool
+     result. Then she can answer "what happened?" herself and offer to try the
+     question again.
+
+  ★ Insight ─────────────────────────────────────
+  - Who reports a failure depends on what failed. When a tool fails, Sal can
+    explain it right away. When her model fails, only something that needs no
+    model can speak right away, and Sal can explain later, from her history.
+  - The note is saved as Sal's own reply rather than a separate message, so her
+    history still alternates between your turns and hers. Some providers refuse
+    two of your messages in a row; that's why remember_exchange discards an
+    empty reply together with its question.
+    ─────────────────────────────────────────────────
+
+  The note ends with two choices for you:
+  - Should System read the raw provider text aloud, or a shorter spoken line,
+    with the raw text kept for Trace?
+  - Should there also be a pop-up alert with an Okay button?
+
+  The restarts are still waiting. Restarting the LLM service and then the hub
+  would make mem0-on, the provider key check, the research note and the
+  Perplexity/mem0 key check all live.
+
+  Shall I restart the LLM service and then the hub now?
+
+✻ Crunched for 2m 32s · done 9:11 PM
+
+❯ Emacs server is up now. Please open the file                                  
+
+● Bash(emacsclient -n
+      /home/eh/Proj/Persona/notes/2026-12-13-silent-failure-proposal.md && echo
+      opened)
+  ⎿  opened
+
+● The proposal is open in your Emacs:
+  notes/2026-12-13-silent-failure-proposal.md.
+
+  Here's how it's laid out:
+  - What happens today: the four steps by which a failure disappears.
+  - Why the persona can't report this herself: why System speaks this turn and
+    Sal explains on the next.
+  - The change, in three parts:
+    - A is the LLM service sending back the real reason.
+    - B is the hub catching the failure, through reply_failed() and
+      failure_reason().
+    - C is what Sal sees in her history on her next turn.
+  - Open choices: the two decisions for you at the end.
+
+  One detail the note leaves out: part A uses PROVIDER_NAMES, and persona_llm.py
+  doesn't import it yet. If you approve, that would be one more name on its
+  import line.
+
+  The service restarts are still waiting as well.
+
+✻ Cooked for 6s · done 9:12 PM
+
+※ recap: We're making Persona's failures visible, and the silent-failure proposal is open in your Emacs for review. Next, approve it or ask for changes, and say whether I should restart the LLM service and the hub so today's committed fixes go live. (turn off recaps in /config)
+
+❯ Open choices: I like the rewording instead of the raw provider text:          
+  "Alternative: speak a short line ("Sal couldn't answer: the                   
+    OpenRouter key was refused") and keep the raw text for Trace and bubble."   
+  Don't build this yet, I'm still thinking. Next prompt is a question and       
+  proposal.                                                                     
+
+● I'll record your choice in the proposal note so it isn't lost, and leave the
+  code alone.
+
+● Update(notes/2026-12-13-silent-failure-proposal.md)
+  ⎿  Added 3 lines, removed 3 lines
+      129 
+      130  ## Open choices
+      131 
+      132 -- System reads the raw provider text aloud ("Error code: 401 -
+          - User not                                                     
+      133 -  found"). Alternative: speak a short line ("Sal couldn't answ
+          -er: the                                                       
+      134 -  OpenRouter key was refused") and keep the raw text for Trace
+          - and bubble.                                                  
+      132 +- DECIDED 2026-12-13: System speaks a short reworded line ("Sa
+          +l couldn't                                                    
+      133 +  answer: the OpenRouter key was refused"); the raw provider t
+          +ext goes to                                                   
+      134 +  Trace and the bubble. (Owner still thinking about the rest; 
+          +not built.)                                                   
+      135  - Pop-up alert with an Okay button instead of / as well as spe
+           ech?
+
+● I've noted your choice in the proposal under "Open choices": System will speak
+  a short reworded line, and the raw provider text will go to Trace and the
+  bubble. Nothing is built. If the file is still open in Emacs, M-x 
+  revert-buffer will show the change.
+
+  I'm ready for your question and proposal.
+
+✻ Churned for 7s · done 9:24 PM
+
+❯ I have a question here, where I am unsure of how tool-call returns work, in   
+  the general case, not just errors. Sal calls the research tool and it         
+  returns. How does she receive the returned text? My specific goal here would  
+  be to have Sal look at the returned value and report it instead of System     
+  doing that. I don'                                                            
+
+● Your message was cut off after "I don'", so I'll answer the question as asked.
+  First I'll read the loop that handles tool calls, so the explanation matches
+  your code:
+
+● Bash(sed -n 324,395p persona_llm.py; grep -n "^MAX_TOOL_ROUNDS" persona_llm.py
+      persona_schemas.py; sed -n 100,140p persona_llm.py)
+  ⎿          if tool_schemas:
+                 kwargs["tools"] = tool_schemas
+             response = await client.chat.completions.create(**kwargs)
+     … +111 lines (ctrl+o to expand)
+
+● The tools use the standard OpenAI tool-calling flow. Sal never runs the tool 
+  herself, and the result never goes "into" her as such. It comes back to her as
+  one more message in the conversation, and the model is called again to read 
+  it. One of your turns can therefore be two or more model calls.
+
+  The round trip, step by step (persona_llm.py, chat())
+
+  1. First model call. The service sends Sal's system prompt, her history and
+     your question, plus a description of each tool she may use: RESEARCH_SCHEMA
+     and NEWS_READ_SCHEMA in persona_tools.py.
+  2. The model's answer is a request, not a reply. Instead of text, it returns
+     tool_calls, roughly "call research with {"query": "...", "depth": 
+     "quick"}". That's line 331: if not message.tool_calls. If there are none,
+     it's a normal reply and the turn ends.
+  3. Our code runs the tool. run_tool_call() calls persona_tools.research(args),
+     which calls Perplexity and gets back text.
+  4. The result is appended to the conversation as a message with role: "tool",
+     right after Sal's request. The list now reads:
+
+  system:    You are Salice...
+  user:      what is Gordon's hypothesis...
+  assistant: [request: research("Gordon's hypothesis...")]
+  tool:      Research found nothing: ... Tell the owner plainly...
+  5. Second model call, with that whole list. The model sees its own request and
+     the result after it, and now writes the reply you hear. That's why today's
+     research note works: Sal reads "Tell the owner plainly…" as part of what
+     she's looking at.
+  6. It can loop up to MAX_TOOL_ROUNDS (3) times if she asks for more tools.
+     After that there's one last call with tools switched off, so she has to
+     answer with what she has.
+
+  ★ Insight ─────────────────────────────────────
+  - Models have no memory between calls. Every call resends the entire list, so
+    the model "receiving" a result really means the result is in the list on the
+    next call.
+  - So the persona can only report something if one more model call succeeds
+    after that thing happened. Tool failures meet that condition, but a failure
+    of the model itself can't.
+    ─────────────────────────────────────────────────
+
+  What this means for your goal
+
+  - Tool failures: Sal already reports them herself, since today's change. The
+    result goes in at step 4 and she speaks at step 5. No System voice is
+    involved.
+  - A model failure (today's case): steps 1 and 5 are the failing calls, so Sal
+    can't speak this turn. For her to report it, there would have to be a
+    working model to call. One option is a fallback model: after the error, call
+    Sal once more on a different provider (say Cerebras), with the failure as
+    the tool-style message. She'd answer in her own voice: "My usual model
+    refused me. The OpenRouter key was rejected." If the fallback also failed,
+    System would be the last resort.
+
+  Two things I noticed while reading, related to your question:
+  - Tool results aren't kept in Sal's history. remember_exchange saves only your
+    question and her final words, not the tool message. On "what happened?" she
+    sees what she said about the research, not the research itself.
+  - A tool that crashes (raises an exception instead of returning text) isn't
+    caught in run_tool_call(). It would turn into the same silent 500. Catching
+    it there and returning "the tool failed: …" as the result would let Sal
+    report that as well.
+
+  Your message ended at "I don'". What were you about to say, and what's the
+  proposal?
+
+✻ Brewed for 21s · done 9:27 PM
+
+❯ Give me a second.                                                             
+
+● Take your time. I'll wait for your proposal.
+
+✻ Baked for 1s · done 9:27 PM
+
+❯ Definitely put these on thie "implement today" list: Tool results need to go  
+  into Sal's history in some way. They could be large. Do they have to take up  
+  context like this? We could just tell her success or failure, but I want her  
+  to have access to the full response so that she can discuss it. "I need more  
+  detail on point 3, Sal." The silent 500 on a tool crash fix. Sal should       
+  report it. Idea for the large research results not going into Sal's context:  
+  On succesfull PPLX research calls, we could report the success and a file     
+  name of a temporary file that contains the full successful result.            
+● I'll add these to a list. First, a measurement to inform the design: how big
+  are research results in practice? The tool log keeps each call's result.
+
+  Searched for 2 patterns (ctrl+o to expand)
+
+● Bash(python3 -c "
+      import sqlite3, json…)
+  ⎿  Error: Exit code 1
+     Traceback (most recent call last):
+       File "<string>", line 6, in <module>
+     sqlite3.OperationalError: no such table: calls
+     ['tool_calls', 'turns']
+     []
+
+● Bash(python3 -c "
+      import sqlite3, json…)
+  ⎿  106 research calls; chars min/median/max: 45 2505 18507
+     quick 50 calls, median 1941 max 3323
+     normal 47 calls, median 4187 max 10235
+     … +2 lines (ctrl+o to expand)
+
+● Measured research results run about 1,900 characters at quick depth, 4,200 at
+  normal and 10,400 at deep, so I'm proposing a "latest result in full, older
+  ones as stubs" mix with a read_research tool, injected through the system
+  prompt. · summary
+
+● Write(notes/2026-12-13-implement-today.md)
+  ⎿  Wrote 54 lines to notes/2026-12-13-implement-today.md
+       1 # Implement today (2026-12-13)
+       2 
+       3 Owner's list. Nothing here is built yet unless marked DONE.
+       4 
+       5 ## Already done this session (time-awareness and main, not pushe
+         d)
+       6 
+       7 - DONE mem0 on by default.
+       8 - DONE startup key checks: OpenRouter key via GET /api/v1/key; P
+         erplexity
+     … +46 lines (ctrl+o to expand)
+
+● The list is in notes/2026-12-13-implement-today.md and nothing is built.
+  Here's what's on it:
+
+  1. Model failure is never silent. The reworded line is decided; you're still
+     thinking about the rest.
+  2. Tool crash. Sal reports it herself. This is the smallest item: one
+     try/except in run_tool_call().
+  3. Tool results go into Sal's history. The design above.
+
+  ★ Insight ─────────────────────────────────────
+  - The file plus read_research pattern means Sal's history holds a pointer and
+    she fetches the content only when needed. Agent harnesses use the same
+    pattern for large outputs, and it trades a little latency, one extra model
+    call, for a much smaller everyday prompt.
+  - Keeping the newest result in full covers the most common case, a follow-up
+    right away, so you'd seldom wait for that extra call.
+    ─────────────────────────────────────────────────
+
+  Four questions for item 3:
+  - Files: you said "temporary". Should Sal be able to discuss today's research
+    tomorrow? If so, I'd keep the files in ~/.local/share/persona/research/ and
+    delete them after some number of days, rather than putting them in a
+    temporary folder.
+  - How many in full: just the latest result, or the last two?
+  - Scope: research only, or news_read results as well? Those are small.
+  - Order of work: I'd do item 2 first because it's the smallest, then the
+    restarts, so you can check everything built so far, and then item 3.
+
+✻ Brewed for 44s · done 9:46 PM

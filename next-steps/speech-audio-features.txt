@@ -1,0 +1,16 @@
+Preferred microphone list (set in settings via a combobox/dropdown and you set a short name at that time.
+Preferred output list (set in settings via a combobox/dropdown and you set a short name at that time.
+If there are no device preferences it will take the default input and output showing the names in highlight color.
+
+Proposed appearance. Microphone side is left justified, output side is right justified.
+------------------------------------------------------------------
+<Mic icon> mic-short-name or long name if no short name | audio-output-short name or long name  <speaker icon> 
+------------------------------------------------------------------
+Existing Entry box for typing..
+------------------------------------------------------------------
+Existing speech pipeline monitor is here.
+
+While we are on the chat page. Please make the text entry area the selected destination for normal typing when the chat window is created or raised. Grab the keyboard for me.
+
+Speech in/out devices settings include a filter string, not case-sensitive, defaults to USB. This shrinks the lists.
+
