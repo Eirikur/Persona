@@ -1,0 +1,146 @@
+# 2026-12-19 — Timers: design
+
+Step 3 of the order in notes/2026-12-05-time-awareness-design.md. Builds
+on the pop-up alerts (notes/2026-12-06-popup-alerts-design.md).
+Decided with the owner on 2026-12-19. Nothing built yet.
+
+
+## Where things stand
+
+- Built and merged: the alert store, the "Alert from <persona>" window,
+  button answers reaching the persona (deliver_to_persona()).
+- NOT built: the `popup` tool itself. The live test was a curl call
+  posing as Sal. No persona's tools list has it.
+- NOT built: missed alerts at startup, the 5-minute re-announce.
+
+
+## Accepted decisions (owner, 2026-12-19)
+
+1. **Order:** the `popup` tool first (with the plumbing that tells a tool
+   which persona called it), then timers on top of it.
+2. **Timers live in the hub**, not in at/cron/systemd. Whatever fires
+   must end in deliver_to_persona() inside the hub, so an outside
+   scheduler would only curl back in, fail while the hub is down, and
+   split the truth in two. No new install dependency.
+   - New file persona_timers.py, shaped like persona_popup.py: add,
+     cancel, list, load, save.
+   - Saved in `~/.config/persona/timers.json` (NOT state.json, which the
+     hub overwrites on save; this replaces decision 3 of the 12-05 note).
+   - One line per event in `logs/timers.log`.
+   - Each timer stores its due time as wall-clock local time. One checker
+     thread wakes every ~20 s and fires what is due. No threading.Timer
+     per timer: its monotonic clock stops during suspend, so timers would
+     fire late after sleep. The same loop covers "fired late because the
+     hub was down" at startup.
+   - Later, maybe: systemd WakeSystem= to wake a suspended machine for an
+     appointment. Not now.
+3. **Both kinds of time:** `at` ("YYYY-MM-DD HH:MM" local) or
+   `in_minutes`. Exactly one is required.
+4. **Repeating now:** optional `repeat_minutes`. Repeats of whole days
+   step by calendar day in local time, so "daily at 2 PM" stays at 2 PM
+   across daylight-saving changes. System's periodic checks come later;
+   Sal tests repeating with "every five minutes, ...".
+5. **A fired timer starts a conversation only if the persona speaks or
+   sends a pop-up**, not if it answers `[quiet]`.
+
+
+## What the persona sends
+
+```json
+{"name": "set_timer",
+ "arguments": {
+   "at":   "2026-12-22 15:00",
+   "note": "Remind the owner to leave for the dentist (appointment 3:30). Use a popup with buttons Leaving now / Postpone / Cancelled."
+ }}
+```
+
+Optional: `"in_minutes": 10` instead of `at`; `"repeat_minutes": 5`.
+
+Tool result, which the persona reads back so the owner can check it:
+
+    Timer 7 set for Tuesday, December 22, 2026, 3:00 PM EST (in 3 days, 1 hour).
+
+`list_timers` returns one such line per timer of the calling persona.
+`cancel_timer` takes `{"id": 7}`.
+
+
+## What the persona receives when it fires
+
+    [Timer 7 — you set this on Saturday, December 19, 1:55 PM, for Tuesday,
+    December 22, 3:00 PM. It fired on time.]
+    Your note: Remind the owner to leave for the dentist (appointment 3:30).
+    Use a popup with buttons Leaving now / Postpone / Cancelled.
+    First decide whether this still needs doing. Then speak, send a popup,
+    or both. If nothing needs saying, reply only: [quiet]
+
+Late: "It is 2 hours 10 minutes late — Persona was not running at 3:00 PM."
+Postpone needs no code: the button answer reaches the persona, who asks
+for a new time and calls set_timer again.
+
+
+## Changes needed in the hub
+
+- deliver_to_persona() hardcodes `speaker="you"`; a timer needs its own
+  speaker in the chat ("⏰ Sal's timer 7").
+- deliver_to_persona() always starts a conversation; for timers, only
+  after a reply that isn't `[quiet]`.
+- Catch `[quiet]` before it becomes a bubble or speech.
+
+
+## Casual speech ("Lunch with George Wednesday?")
+
+The owner's old assistant (~/Projects/j/jt.py: APScheduler + sqlite job
+store, parsedatetime, "time words" stripped by hand) used terse
+Newton-style entries. The owner is happy to drop that parser: the LLM
+reads the phrase, and a prompt paragraph teaches it the owner's
+shorthand. jt.py's self-test phrases become our test set:
+
+    0300 a simple item
+    meet Joe on Wednesday
+    1400 daily hydrocortisone
+    hourly test alert
+    every 5 minutes stretch
+    cancel hourly alert
+    Lunch with George Wednesday?
+
+Open: where the shorthand paragraph lives (set_timer's description, the
+Al template, or Sal's prompt.md), and the rule for a missing time
+(guess and read back vs ask).
+
+
+## Shared prompt files (owner, 2026-12-19)
+
+- A `shared/` folder: every `.md` file in it is joined into EVERY
+  persona's prompt, in name order, after the template and before the
+  time line (the time line stays last for provider caching). For general
+  intelligence and human-interface text all personas share. First file:
+  `shorthand.md`. Al's template can't do this: only Sal and Hal have a
+  `template` file.
+- Always-included files cost context every turn. They are an organizing
+  win, not a context win. Shorthand must be always included: spotting
+  shorthand is what the rules are for.
+- Later: on-demand notes (an index line per file in the prompt + a
+  `read_note` tool, like read_research), for about-me facts. Saves
+  context; no front-end LLM needed.
+- Location (owner, 2026-12-19): `~/.config/persona/shared/` — hand-written
+  settings-like text, kept out of the repo because about-me material is
+  private and git history is forever. Moving `personas/` itself out of
+  the repo is a later, separate step.
+- Bookmarked: an easy way to create a persona from only a text prompt.
+  Later; smarter things after that.
+
+
+## Build order (one commit each, test the hub alone first)
+
+0. `shared/` prompt files, joined into every persona's prompt.
+1. `popup` tool; run_tool_call passes the persona name to tools that ask
+   for it. Add to Sal, Hal, System, Major.
+2. persona_timers.py + timers.json + timers.log + checker thread; fire by
+   curl-made timers, no tool yet.
+3. Firing through deliver_to_persona(): timer speaker, `[quiet]`,
+   conversation only on a real reply.
+4. set_timer / list_timers / cancel_timer tools. Sal tries "every five
+   minutes".
+5. Shorthand prompt paragraph + the test set above, as a script.
+6. Pop-up step 4 (missed alerts at startup, 5-minute re-announce) —
+   appointments depend on it.
