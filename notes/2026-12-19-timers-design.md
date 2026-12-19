@@ -130,6 +130,36 @@ Al template, or Sal's prompt.md), and the rule for a missing time
   Later; smarter things after that.
 
 
+## Where it stopped (2026-12-19, morning)
+
+Branch `timers`, not pushed. Persona running text-only (--no-voice).
+
+- **Built + committed:** step 0, shared prompt files (1c31d3f).
+- **Outside the repo**, in ~/.config/persona/shared/:
+  - shorthand.md: the paragraph above. Live test: Sal read "Lunch with
+    George Wednesday?" and "lunch george thursday" correctly (day, noon,
+    reminder 11:30).
+  - honesty.md: "Only say you did something ... if a tool call for it
+    just succeeded." Added because Sal claimed "I've set a reminder"
+    with no timer tool. It did NOT stop her on the retest: replay held
+    her earlier claim, mem0 had saved "The agent set a reminder ..." as
+    a fact, and shorthand.md's "read back what you set" outweighed it.
+- **Cleaned:** the 4 lunch memories deleted from mem0 (46 → 42); hub
+  restarted to clear replay.
+- **Next, waiting for the owner's yes:** reword the end of shorthand.md:
+
+  > With no time, guess a sensible one (lunch = noon), with a reminder
+  > early enough to get there, usually 30 minutes before. If you have
+  > the set_timer tool, set it and read back the day and time the tool
+  > reports. If you don't have it, say you can't set reminders yet, and
+  > tell the owner the time you would have set.
+
+  Then one fresh retest ("Lunch with George Wednesday?"), delete any
+  new test memories from mem0, and on to build step 1 (popup tool).
+- **Bookmark:** mem0 saves what a persona *claims* it did. Actions
+  should come from the tool log, not the persona's words.
+
+
 ## Build order (one commit each, test the hub alone first)
 
 0. `shared/` prompt files, joined into every persona's prompt.
