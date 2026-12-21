@@ -377,11 +377,11 @@ POPUP_SCHEMA = {
 # its own.
 
 def timer_line(timer: dict) -> str:
-    """One timer as the persona reads it: "Timer 7: Tuesday, December 22, 3:00 PM (in 1 day 3 hours) — note"."""
+    """One timer as the persona reads it: "Timer 7: tomorrow at 3:00 PM (in 1 day 3 hours) — note"."""
     due     = persona_timers.due_moment(timer)
     seconds = (due - datetime.now()).total_seconds()
 
-    text = ("Timer " + str(timer["id"]) + ": " + persona_timers.when_text(due)
+    text = ("Timer " + str(timer["id"]) + ": " + persona_timers.spoken_when(due)
             + " (in " + persona_timers.duration_text(seconds) + ")")
 
     if timer["repeat_minutes"]:

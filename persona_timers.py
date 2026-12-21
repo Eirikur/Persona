@@ -76,6 +76,32 @@ def when_text(moment: datetime) -> str:
     return moment.strftime("%A, %B ") + str(moment.day) + f", {hour}:{moment.minute:02d} " + moment.strftime("%p")
 
 
+def spoken_when(moment: datetime) -> str:
+    """
+    A coming moment the way a person says it, for reading back to the
+    owner: "today at 12:17 PM", "tomorrow at 2:00 PM", "Wednesday at
+    11:30 AM" within the week, and with the date further out:
+    "Saturday, January 9, at 3:00 PM".
+    """
+    hour = moment.hour % 12
+    if hour == 0:
+        hour = 12
+
+    clock     = f"{hour}:{moment.minute:02d} " + moment.strftime("%p")
+    days_away = (moment.date() - datetime.now().date()).days
+
+    if days_away == 0:
+        return "today at " + clock
+
+    if days_away == 1:
+        return "tomorrow at " + clock
+
+    if 1 < days_away < 7:
+        return moment.strftime("%A") + " at " + clock
+
+    return moment.strftime("%A, %B ") + str(moment.day) + ", at " + clock
+
+
 def due_moment(timer: dict) -> datetime:
     """A timer's due time, as a datetime."""
     return datetime.strptime(timer["due"], DUE_FORMAT)
