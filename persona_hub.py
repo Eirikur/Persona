@@ -53,6 +53,7 @@ import persona_popup
 import persona_prompts
 import persona_research_files
 import persona_text_filter
+import persona_timers
 
 load_dotenv()   # API keys from .env (mem0's, for persona_memory.py)
 
@@ -346,6 +347,11 @@ async def startup_event():
 
     # Pop-up alerts kept from before the restart (see persona_popup.py).
     persona_popup.load()
+
+    # Timers kept from before the restart; any that came due while the hub
+    # was down fire on the checker's first pass (see persona_timers.py).
+    persona_timers.load()
+    persona_timers.start_checker(timer_fired)
 
     threading.Thread(target=check_providers, daemon=True).start()
 
@@ -1449,6 +1455,14 @@ class PopupAnswer(BaseModel):
     button: str   # the label of the button the owner pressed
 
 
+class TimerRequest(BaseModel):
+    persona:        str               # display name of the persona setting it, e.g. "Sal"
+    note:           str               # what the persona wants to do when it fires
+    at:             str   = ""        # "2026-12-22 15:00", local time; or else in_minutes
+    in_minutes:     float = 0
+    repeat_minutes: float = 0         # 0 = fires once
+
+
 @app.get("/state")
 def get_state():
     """Report current mode, the loaded roster, and the active persona's provider/model."""
@@ -1671,6 +1685,63 @@ def popup_answer(alert_id: int, req: PopupAnswer):
     threading.Thread(target=deliver_alert_answer, args=(alert,), daemon=True).start()
 
     return alert
+
+
+def timer_notice(timer: dict) -> str:
+    """One line about a timer for the Trace tab, e.g. "Sal's timer 7 fired: Remind the owner ..."."""
+    text = timer["persona"] + "'s timer " + str(timer["id"]) + " " + timer["state"]
+
+    if timer["state"] == "waiting":
+        text = text + ", due " + persona_timers.when_text(persona_timers.due_moment(timer))
+
+    return text + ": " + timer["note"]
+
+
+def timer_fired(timer: dict) -> None:
+    """
+    The checker found a timer due. For now it only shows in hub.log and
+    the Trace tab; handing it to its persona is the next step (see
+    notes/2026-12-19-timers-design.md, build step 3).
+    """
+    text = timer["persona"] + "'s timer " + str(timer["id"]) + " fired"
+    if timer["late_seconds"]:
+        text = text + ", " + str(round(timer["late_seconds"] / 60)) + " min late"
+    text = text + ": " + timer["note"]
+
+    print(text)
+    emit("timer", text, persona=timer["persona"], error=False)
+
+
+@app.post("/timers")
+def timer_set(req: TimerRequest):
+    """
+    Set a timer for a persona. 400, with a message the persona can read,
+    if the time is missing, unreadable or already past.
+    """
+    try:
+        timer = persona_timers.add_timer(req.persona, req.note, req.at, req.in_minutes, req.repeat_minutes)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+    emit("timer", timer_notice(timer), persona=timer["persona"], error=False)
+    return timer
+
+
+@app.get("/timers/{persona}")
+def timer_list(persona: str):
+    """This persona's waiting timers, soonest first."""
+    return persona_timers.waiting_timers(persona)
+
+
+@app.post("/timers/cancel/{timer_id}")
+def timer_cancel(timer_id: int):
+    """Cancel a waiting timer. 404 if there is no such waiting timer."""
+    timer = persona_timers.cancel_timer(timer_id)
+    if timer is None:
+        raise HTTPException(status_code=404, detail="no such waiting timer")
+
+    emit("timer", timer_notice(timer), persona=timer["persona"], error=False)
+    return timer
 
 
 @app.post("/research/{depth}")

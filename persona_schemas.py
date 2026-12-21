@@ -58,6 +58,12 @@ NO_SPEECH_FILE = CONFIG_DIR / "no-speech"
 ALERTS_FILE = CONFIG_DIR / "alerts.json"
 ALERTS_LOG  = Path(__file__).parent / "logs" / "alerts.log"
 
+# Timers (see persona_timers.py): the waiting ones and the last week's fired
+# or cancelled ones, kept apart from state.json because the hub rewrites
+# state.json when it saves. The log keeps one line per timer event, forever.
+TIMERS_FILE = CONFIG_DIR / "timers.json"
+TIMERS_LOG  = Path(__file__).parent / "logs" / "timers.log"
+
 # One JSON file per provider: the models it offered at the last startup check
 # (see persona_model_lists.py).
 MODEL_LIST_DIR = DATA_DIR / "model_lists"
