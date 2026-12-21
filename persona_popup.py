@@ -35,7 +35,12 @@ DEFAULT_BUTTONS = ["Okay"]
 ANSWERED_DAYS_KEPT = 7   # answered alerts older than this leave alerts.json
 
 ALERT_WINDOW_WIDTH = 1200
-ALERT_WINDOW_URL   = "http://localhost:8400/ui/persona_popup.html?persona="
+
+# 127.0.0.1, not localhost: Chromium keeps a zoom level per host name, and
+# the chat window's localhost is zoomed to 300%. Under its own host name the
+# alert page shows at 100%, so the font sizes in persona_popup.html are
+# what the owner sees, whatever the chat window's zoom.
+ALERT_WINDOW_URL   = "http://127.0.0.1:8400/ui/persona_popup.html?persona="
 
 # The window title is "Alert from " plus the persona's short name. The
 # page sets the same title for itself (see persona_popup.html), and the
