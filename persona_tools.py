@@ -19,9 +19,12 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime
+
 import httpx
 
 import persona_research_files
+import persona_timers   # only its time wording here; the timers themselves live in the hub
 
 from persona_schemas import (
     NEWS_SOURCES, NEWS_MAX_ITEMS,
@@ -366,6 +369,157 @@ POPUP_SCHEMA = {
 }
 
 
+# ─── Timers ───────────────────────────────────────────────────────────────────
+
+# A persona's timers live in the hub (see persona_timers.py); these tools
+# set, list and cancel them over the hub's /timers routes. Each needs the
+# persona's name: it sets timers for itself, and may only see and cancel
+# its own.
+
+def timer_line(timer: dict) -> str:
+    """One timer as the persona reads it: "Timer 7: Tuesday, December 22, 3:00 PM (in 1 day 3 hours) — note"."""
+    due     = persona_timers.due_moment(timer)
+    seconds = (due - datetime.now()).total_seconds()
+
+    text = ("Timer " + str(timer["id"]) + ": " + persona_timers.when_text(due)
+            + " (in " + persona_timers.duration_text(seconds) + ")")
+
+    if timer["repeat_minutes"]:
+        text = text + ", repeating every " + persona_timers.duration_text(timer["repeat_minutes"] * 60)
+
+    return text + " — " + timer["note"]
+
+
+def own_timers(persona: str) -> list[dict]:
+    """This persona's waiting timers, soonest first, from the hub."""
+    answer = httpx.get(HUB_URL + "/timers/" + persona, timeout=5.0)
+    answer.raise_for_status()
+    return answer.json()
+
+
+def set_timer(args: dict, persona: str) -> str:
+    """
+    Set a timer for this persona: at a local time, or some minutes from
+    now, perhaps repeating. When it fires, the persona gets its note back
+    as a new turn (see deliver_timer in persona_hub.py). If the hub
+    refuses the time, the persona reads why, so it can try again.
+    """
+    note = args.get("note", "")
+    if not note:
+        return "No timer set: set_timer needs a note saying what to do when it fires."
+
+    request = {
+        "persona":        persona,
+        "note":           note,
+        "at":             args.get("at") or "",
+        "in_minutes":     args.get("in_minutes") or 0,
+        "repeat_minutes": args.get("repeat_minutes") or 0,
+    }
+    answer = httpx.post(HUB_URL + "/timers", json=request, timeout=5.0)
+
+    if answer.status_code == 400:
+        return "No timer set: " + answer.json()["detail"]
+
+    answer.raise_for_status()
+    timer = answer.json()
+
+    return ("Set. " + timer_line(timer) + "\nWhen it fires, you will get your note back"
+            + " as a new turn. Read the day and time back to the owner so they can correct it.")
+
+
+def list_timers(args: dict, persona: str) -> str:
+    """This persona's waiting timers, one line each, soonest first."""
+    timers = own_timers(persona)
+    if not timers:
+        return "You have no timers set."
+
+    lines = [timer_line(timer) for timer in timers]
+    return "Your timers, soonest first:\n" + "\n".join(lines)
+
+
+def cancel_timer(args: dict, persona: str) -> str:
+    """
+    Cancel one of this persona's waiting timers by its id. Another
+    persona's timer is refused as if it weren't there.
+    """
+    try:
+        timer_id = int(args.get("id"))
+    except (TypeError, ValueError):
+        return "Nothing cancelled: cancel_timer needs a timer id, a number. Use list_timers to find it."
+
+    mine = [timer for timer in own_timers(persona) if timer["id"] == timer_id]
+    if not mine:
+        return ("Nothing cancelled: you have no waiting timer " + str(timer_id)
+                + ". Use list_timers to see yours.")
+
+    line   = timer_line(mine[0])
+    answer = httpx.post(HUB_URL + "/timers/cancel/" + str(timer_id), timeout=5.0)
+    answer.raise_for_status()
+
+    return "Cancelled. It was " + line
+
+
+SET_TIMER_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "set_timer",
+        "description": ("Set a timer for yourself. When it fires you get your note back as a new "
+                        "turn, and decide then whether to speak, show a popup, or stay quiet. "
+                        "Use it for reminders, appointments and anything the owner asks you to do "
+                        "later. Give either 'at' or 'in_minutes'."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "note":           {"type": "string",
+                                   "description": ("A note to yourself: what to do when it fires, e.g. "
+                                                   "\"Remind the owner to leave for the dentist "
+                                                   "(appointment 3:30). Use a popup with buttons "
+                                                   "Leaving now / Postpone.\"")},
+                "at":             {"type": "string",
+                                   "description": ("When, in local 24-hour time: \"YYYY-MM-DD HH:MM\", "
+                                                   "e.g. \"2026-12-22 15:00\". Work it out from the "
+                                                   "date and time in your prompt.")},
+                "in_minutes":     {"type": "number",
+                                   "description": "Or: how many minutes from now."},
+                "repeat_minutes": {"type": "number",
+                                   "description": ("Repeat every this many minutes after the first "
+                                                   "time: 60 hourly, 1440 daily. Leave out for once.")},
+            },
+            "required": ["note"],
+        },
+    },
+}
+
+
+LIST_TIMERS_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "list_timers",
+        "description": ("List your waiting timers with their ids, times and notes. Use it when the "
+                        "owner asks what is scheduled, and before cancel_timer if you're not sure "
+                        "of the id."),
+        "parameters": {"type": "object", "properties": {}},
+    },
+}
+
+
+CANCEL_TIMER_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "cancel_timer",
+        "description": ("Cancel one of your timers by its id. If the owner names it by what it is "
+                        "(\"cancel the hourly alert\"), call list_timers first to find the id."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer", "description": "The timer's id, e.g. 7."},
+            },
+            "required": ["id"],
+        },
+    },
+}
+
+
 # ─── Registry ──────────────────────────────────────────────────────────────────
 
 TOOLS = {
@@ -373,5 +527,8 @@ TOOLS = {
     "news_read":     {"schema": NEWS_READ_SCHEMA,     "run": news_read},
     "research":      {"schema": RESEARCH_SCHEMA,      "run": research},
     "read_research": {"schema": READ_RESEARCH_SCHEMA, "run": read_research},
-    "popup":         {"schema": POPUP_SCHEMA,         "run": popup, "needs_persona": True},
+    "popup":         {"schema": POPUP_SCHEMA,         "run": popup,         "needs_persona": True},
+    "set_timer":     {"schema": SET_TIMER_SCHEMA,     "run": set_timer,     "needs_persona": True},
+    "list_timers":   {"schema": LIST_TIMERS_SCHEMA,   "run": list_timers,   "needs_persona": True},
+    "cancel_timer":  {"schema": CANCEL_TIMER_SCHEMA,  "run": cancel_timer,  "needs_persona": True},
 }
