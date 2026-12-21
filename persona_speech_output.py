@@ -25,6 +25,7 @@ instead of the whole reply's.
 """
 
 import os
+import re
 import threading
 import time
 
@@ -122,6 +123,38 @@ class SpeakRequest(BaseModel):
     voice_prompt: str = DEFAULT_VOICE_PROMPT
 
 
+# A clock time, e.g. 12:23 or 3:05, perhaps followed by AM or PM.
+CLOCK_TIME = r"\b(\d{1,2}):(\d{2})\b(\s*[AaPp]\.?[Mm]\.?)?"
+
+
+def say_clock_time(match: re.Match) -> str:
+    """
+    One clock time as the voice should say it: "12:23 PM" as "12 23 PM",
+    "3:05" as "3 oh 5", "2:00 PM" as "2 PM" and "2:00" as "2 o'clock".
+    """
+    hour   = match.group(1)
+    minute = match.group(2)
+    ending = match.group(3) or ""
+
+    if minute == "00":
+        if ending:
+            return hour + ending
+        return hour + " o'clock"
+
+    if minute.startswith("0"):
+        return hour + " oh " + minute[1] + ending
+
+    return hour + " " + minute + ending
+
+
+def spoken_clock_times(text: str) -> str:
+    """
+    Rewrite clock times as words before normalize_punctuation() turns
+    every colon into a pause: "12,23" would be read as one number.
+    """
+    return re.sub(CLOCK_TIME, say_clock_time, text)
+
+
 def normalize_punctuation(text: str) -> str:
     """Make generated text a little easier for the model to speak."""
 
@@ -132,6 +165,8 @@ def normalize_punctuation(text: str) -> str:
 
     if text[0].islower():
         text = text[0].upper() + text[1:]
+
+    text = spoken_clock_times(text)
 
     replacements = [
         ("...", ", "),
