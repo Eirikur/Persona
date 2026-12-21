@@ -34,7 +34,7 @@ DEFAULT_BUTTONS = ["Okay"]
 
 ANSWERED_DAYS_KEPT = 7   # answered alerts older than this leave alerts.json
 
-ALERT_WINDOW_WIDTH = 800
+ALERT_WINDOW_WIDTH = 1040
 ALERT_WINDOW_URL   = "http://localhost:8400/ui/persona_popup.html?persona="
 
 # The window title is "Alert from " plus the persona's short name. The
