@@ -377,17 +377,22 @@ POPUP_SCHEMA = {
 # its own.
 
 def timer_line(timer: dict) -> str:
-    """One timer as the persona reads it: "Timer 7: tomorrow at 3:00 PM (in 1 day 3 hours) — note"."""
+    """
+    One timer as the persona reads it, what before when, so a shortened
+    read-back keeps the what: "Timer 11: Lunch with George — Wednesday at
+    11:30 AM (in 1 day 22 hours)".
+    """
     due     = persona_timers.due_moment(timer)
     seconds = (due - datetime.now()).total_seconds()
+    note    = timer["note"].strip().rstrip(".")
 
-    text = ("Timer " + str(timer["id"]) + ": " + persona_timers.spoken_when(due)
+    text = ("Timer " + str(timer["id"]) + ": " + note + " — " + persona_timers.spoken_when(due)
             + " (in " + persona_timers.duration_text(seconds) + ")")
 
     if timer["repeat_minutes"]:
         text = text + ", repeating every " + persona_timers.duration_text(timer["repeat_minutes"] * 60)
 
-    return text + " — " + timer["note"]
+    return text
 
 
 def own_timers(persona: str) -> list[dict]:
@@ -495,9 +500,10 @@ LIST_TIMERS_SCHEMA = {
     "type": "function",
     "function": {
         "name": "list_timers",
-        "description": ("List your waiting timers with their ids, times and notes. Use it when the "
-                        "owner asks what is scheduled, and before cancel_timer if you're not sure "
-                        "of the id."),
+        "description": ("List your waiting timers with their ids, notes and times. Whenever the "
+                        "owner asks what is scheduled, call this rather than answering from memory: "
+                        "timers may have been cancelled or changed since. Also use it before "
+                        "cancel_timer if you're not sure of the id."),
         "parameters": {"type": "object", "properties": {}},
     },
 }
