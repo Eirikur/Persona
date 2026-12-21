@@ -64,6 +64,10 @@ ALERTS_LOG  = Path(__file__).parent / "logs" / "alerts.log"
 TIMERS_FILE = CONFIG_DIR / "timers.json"
 TIMERS_LOG  = Path(__file__).parent / "logs" / "timers.log"
 
+# A persona's answer when its timer fires and nothing needs saying (see
+# fired_message() in persona_timers.py): kept in its replay, never spoken.
+QUIET_REPLY = "[quiet]"
+
 # One JSON file per provider: the models it offered at the last startup check
 # (see persona_model_lists.py).
 MODEL_LIST_DIR = DATA_DIR / "model_lists"

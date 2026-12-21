@@ -34,6 +34,11 @@ from persona_schemas import TIMERS_FILE, TIMERS_LOG
 
 CHECK_SECONDS = 20   # how often the checker looks for due timers
 
+# The checker's first look waits this long after the hub starts, so that a
+# timer that came due while Persona was down isn't handed to its persona
+# before the LLM and speech services are up (as after a reboot).
+FIRST_CHECK_DELAY_SECONDS = 30
+
 # A timer firing more than this after its due time is "late" (the hub was
 # down, or the machine asleep), and the persona is told by how much.
 LATE_AFTER_SECONDS = 60
@@ -271,16 +276,65 @@ def take_due_timers() -> list[dict]:
     return taken
 
 
+def duration_text(seconds: float) -> str:
+    """A length of time in words, to the minute, e.g. "2 hours 10 minutes" or "1 minute"."""
+    minutes = max(1, round(seconds / 60))
+    days    = minutes // (24 * 60)
+    hours   = (minutes // 60) % 24
+    minutes = minutes % 60
+
+    parts = []
+    for count, unit in [(days, "day"), (hours, "hour"), (minutes, "minute")]:
+        if count == 1:
+            parts.append("1 " + unit)
+        elif count > 1:
+            parts.append(str(count) + " " + unit + "s")
+
+    return " ".join(parts)
+
+
+def fired_message(timer: dict) -> str:
+    """
+    What the persona hears when its timer fires (a fired copy from
+    take_due_timers): when it set the timer and for when, whether it is
+    late, its own note, and what to do now, including the [quiet] answer.
+    """
+    set_at = datetime.fromtimestamp(timer["set"])
+    due_at = datetime.strptime(timer["was_due"], DUE_FORMAT)
+
+    text = ("[Timer " + str(timer["id"]) + " — you set this on " + when_text(set_at)
+            + ", for " + when_text(due_at) + ".")
+
+    if timer["late_seconds"]:
+        text = (text + " It is " + duration_text(timer["late_seconds"])
+                + " late: Persona was not running at that time.")
+    else:
+        text = text + " It fired on time."
+
+    if timer["repeat_minutes"]:
+        text = (text + " It repeats every " + duration_text(timer["repeat_minutes"] * 60)
+                + "; this is time " + str(timer["fired_count"]) + ".")
+
+    text = text + "]\n"
+    text = text + "Your note: " + timer["note"] + "\n"
+    text = (text + "First decide whether this still needs doing. Then speak, send a popup,"
+            + " or both. If nothing needs saying, reply only: [quiet]")
+
+    return text
+
+
 def start_checker(on_fire) -> None:
     """
     Start the checker thread: every CHECK_SECONDS, each due timer is passed
-    to on_fire(timer). The first check runs at once, so timers that came
-    due while the hub was down fire at startup. An error in on_fire is
-    printed and the checker carries on.
+    to on_fire(timer). The first check comes FIRST_CHECK_DELAY_SECONDS
+    after startup, and fires the timers that came due while the hub was
+    down. An error in on_fire is printed and the checker carries on.
     """
 
     def check_forever():
         """The checker thread's loop."""
+        time.sleep(FIRST_CHECK_DELAY_SECONDS)
+
         while True:
             for timer in take_due_timers():
                 try:

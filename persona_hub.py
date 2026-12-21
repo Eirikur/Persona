@@ -39,7 +39,7 @@ from pydantic import BaseModel
 from persona_schemas import (
     CONVERSATION_TIMEOUT, DATA_DIR, DEFAULT_MODELS, DROPPED_DIR, DROPPED_FONT_DIR,
     DROPPED_PREFIX, DROPPED_VOICE_DIR, LOG_PROMPTS, NO_SPEECH_FILE,
-    PRESET_VOICES, PROVIDER_NAMES, QUIET_REQUESTS,
+    PRESET_VOICES, PROVIDER_NAMES, QUIET_REPLY, QUIET_REQUESTS,
     REPLY_WAIT, REPLY_WAIT_DEEP, RESEARCH_DEEP_PHRASES, RESEARCH_PRESETS,
     SERVICE_KEY_CHECKS, SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name, load, save,
     save_roster, save_setup,
@@ -1699,17 +1699,36 @@ def timer_notice(timer: dict) -> str:
 
 def timer_fired(timer: dict) -> None:
     """
-    The checker found a timer due. For now it only shows in hub.log and
-    the Trace tab; handing it to its persona is the next step (see
-    notes/2026-12-19-timers-design.md, build step 3).
+    The checker found a timer due: note it in hub.log and Trace, then hand
+    it to its persona as a turn of its own (see deliver_timer). In its own
+    thread, so a slow reply can't hold up the checker's other timers.
     """
     text = timer["persona"] + "'s timer " + str(timer["id"]) + " fired"
     if timer["late_seconds"]:
-        text = text + ", " + str(round(timer["late_seconds"] / 60)) + " min late"
+        text = text + ", " + persona_timers.duration_text(timer["late_seconds"]) + " late"
     text = text + ": " + timer["note"]
 
     print(text)
     emit("timer", text, persona=timer["persona"], error=False)
+
+    threading.Thread(target=deliver_timer, args=(timer,), daemon=True).start()
+
+
+def deliver_timer(timer: dict) -> None:
+    """
+    Give a fired timer to the persona that set it. The chat shows its note
+    in a bubble from "⏰ Sal's timer 7"; the persona hears the whole fired
+    message and decides whether to speak, pop up an alert, or stay quiet.
+    """
+    pname = persona_key(timer["persona"])
+    if pname is None:
+        print("timer " + str(timer["id"]) + ": no persona named " + timer["persona"])
+        return
+
+    speaker = "⏰ " + timer["persona"] + "'s timer " + str(timer["id"])
+    message = persona_timers.fired_message(timer)
+
+    deliver_to_persona(pname, timer["note"], message, speaker=speaker, timer_turn=True)
 
 
 @app.post("/timers")
@@ -2138,7 +2157,12 @@ def shutdown():
     return {"ok": True}
 
 
-def reply_as(pname: str, text: str) -> str:
+def is_quiet(response: str) -> bool:
+    """True if a reply is the persona's choice to say nothing: QUIET_REPLY, in any case, perhaps with more after it."""
+    return response.strip().lower().startswith(QUIET_REPLY)
+
+
+def reply_as(pname: str, text: str, timer_turn: bool = False) -> str:
     """
     One persona's whole reply to one input: replay of its earlier
     exchanges, mem0 memories, what it overheard and the time in its
@@ -2146,6 +2170,11 @@ def reply_as(pname: str, text: str) -> str:
     and speaking. Returns the reply text ("" if the model said nothing).
     Who replies is decided before this, by dispatch() or by a delivery
     straight to one persona.
+
+    A timer_turn is the persona's own timer firing, not the owner
+    speaking. It may answer [quiet], which is kept in its replay but not
+    spoken (and "" is returned). Either way it isn't overheard or saved
+    to mem0: both would file the timer's text as the owner's words.
     """
     persona = state.personas[pname]
 
@@ -2197,6 +2226,15 @@ def reply_as(pname: str, text: str) -> str:
     llm_duration = time.time() - llm_start
 
     persona_memory.remember_exchange(pname, text, response)
+
+    if timer_turn:
+        if is_quiet(response):
+            print(f"[{pname}] > [quiet] (timer; LLM: {llm_duration:.2f}s)")
+            return ""
+
+        print(f"[{pname}] > {response} (timer; LLM: {llm_duration:.2f}s)")
+        say(pname, response)
+        return response
 
     # Everyone else in the room overhears the exchange.
     # Each one gets a line in hub.log and the Trace tab.
@@ -2280,34 +2318,42 @@ def failure_lines(problem: httpx.HTTPError) -> tuple[str, str]:
     return provider + " didn't answer", full
 
 
-def deliver_to_persona(pname: str, shown: str, text: str) -> None:
+def deliver_to_persona(pname: str, shown: str, text: str, speaker: str = "you", timer_turn: bool = False) -> None:
     """
     Input for one persona only, from the hub rather than the owner's
     speech or typing: no wake words, named mode or mute. Used for the
-    owner's answers to alerts; timers will use it too.
+    owner's answers to alerts, and for the persona's own timers.
 
-    The persona comes into the room if it isn't there, and a conversation
-    with it starts, as if the owner had named it. The chat shows shown as
-    the owner's bubble; the persona gets text, which may say more. Waits
-    its turn if personas are already replying.
+    The persona comes into the room if it isn't there. The chat shows
+    shown in a bubble from speaker; the persona gets text, which may say
+    more. Waits its turn if personas are already replying.
+
+    An alert answer starts a conversation with the persona at once, as if
+    the owner had named it. A timer_turn starts one only if the persona
+    says something: a [quiet] answer leaves the room as it was.
     """
     global replying
 
     if pname not in state.loaded_personas:
         load_persona(pname)
 
-    start_conversation(pname)
+    if not timer_turn:
+        start_conversation(pname)
 
-    emit("user_turn", shown, speaker="you")
+    emit("user_turn", shown, speaker=speaker)
 
     with reply_lock:
         replying = True
 
         try:
-            reply_as(pname, text)
+            reply = reply_as(pname, text, timer_turn=timer_turn)
         finally:
             replying = False
-            restart_conversation_clock()
+            if not timer_turn:
+                restart_conversation_clock()
+
+        if timer_turn and reply:
+            start_conversation(pname)
 
     speech_finished()
 
