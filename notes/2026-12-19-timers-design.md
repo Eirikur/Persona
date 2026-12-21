@@ -130,6 +130,31 @@ Al template, or Sal's prompt.md), and the rule for a missing time
   Later; smarter things after that.
 
 
+## Where it stopped (2026-12-21, afternoon) — step 4 done, in daily use
+
+- **Step 4 built:** set_timer / list_timers / cancel_timer for Sal and Hal
+  (6ceae0c). A persona sees and cancels only its own timers. Results read
+  times as spoken ("today at 12:17 PM", "Wednesday at 11:30 AM", the date
+  only beyond a week; 71d1450) and put the note before the time, and
+  list_timers says to trust the list over memory (e7a40b5).
+- **Owner tested live, all passed:** "remind me in two minutes", "Lunch
+  with George Wednesday?", "every five minutes, stretch", cancel by name
+  ("cancel George" -> list_timers, cancel_timer), "what timers do I have?".
+- **Owner decision:** timer turns stay out of mem0 and overhearing
+  (private to owner and persona); popup answers ARE saved (long-term
+  record of what the owner decided).
+- **Reply cleanup** (3a7027b): every reply loses U+202F / U+00A0 / U+2011
+  look-alikes, markdown bold and citation marks like 【1†L8-L11】.
+  Speech says clock times as times (84d0aa8): "12:23" had become "12,23".
+- **mem0:** test memories deleted again (68 -> 56). Known gap: "Agent set
+  X" memories outlive a timer that fires or is cancelled outside
+  conversation.
+- **Next (owner's choice, none urgent):** step 5 shorthand test script;
+  step 6 missed alerts at startup + 5-minute re-announce (appointments
+  depend on it); a Timers tab; mem0 learning actions from the tool log;
+  merge `timers` into main and push when the owner says.
+
+
 ## Where it stopped (2026-12-21, noon)
 
 Branch `timers`, not pushed. Persona running with speech.
