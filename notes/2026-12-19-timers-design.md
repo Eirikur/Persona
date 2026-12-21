@@ -2,7 +2,7 @@
 
 Step 3 of the order in notes/2026-12-05-time-awareness-design.md. Builds
 on the pop-up alerts (notes/2026-12-06-popup-alerts-design.md).
-Decided with the owner on 2026-12-19. Nothing built yet.
+Decided with the owner on 2026-12-19. Steps 0-3 built by 2026-12-21.
 
 
 ## Where things stand
@@ -130,7 +130,39 @@ Al template, or Sal's prompt.md), and the rule for a missing time
   Later; smarter things after that.
 
 
-## Where it stopped (2026-12-19, morning)
+## Where it stopped (2026-12-21, noon)
+
+Branch `timers`, not pushed. Persona running with speech.
+
+- **Built + committed, steps 0-3:**
+  - 1c31d3f shared prompt files; shorthand.md reworded, honesty.md holds
+    (2026-12-21 test 5: Sal says she can't set reminders yet).
+  - 4761405 `popup` tool (Sal, Hal, System, Major); tools may ask for
+    the calling persona's name (`needs_persona`).
+  - 4364d41 UI launcher closes only Persona's own windows by exact title
+    (it had killed Claude Code's terminal).
+  - Alert window: 1200 px, fonts 24/25/22 (9fbad79); opens on 127.0.0.1
+    because Chromium zooms localhost to the chat's 250-300% (0a651e8).
+    Chat bubbles 14/13 px (0d1ded4).
+  - e13da09 step 2: persona_timers.py, timers.json, timers.log, checker
+    thread, curl routes POST /timers, GET /timers/{persona},
+    POST /timers/cancel/{id}.
+  - c36f49e step 3: fired timer -> deliver_to_persona(), speaker
+    "⏰ Sal's timer N", `[quiet]` kept in replay but not spoken, no
+    conversation unless she speaks. Timer turns not overheard, not saved
+    to mem0 (owner to confirm). First check waits 30 s after startup.
+    Tested live: quiet, speaking (+ her own popup), 1-minute repeat x2.
+- **Seen once:** gpt-oss-120b wrote junk before a good line after a
+  popup tool call ("Your reminder reminder? Looks **…??…"). Not repeated
+  in the retest. If it recurs: gpt-oss may need its reasoning passed back
+  in tool rounds; or the LLM text filter bookmark.
+- **mem0:** 14 test memories deleted 2026-12-21 (70 -> 56).
+- **Next:** step 4, the set_timer / list_timers / cancel_timer tools.
+  Then step 5 (shorthand test script), step 6 (missed alerts at startup,
+  5-minute re-announce).
+
+
+## Where it stopped before (2026-12-19, morning)
 
 Branch `timers`, not pushed. Persona running text-only (--no-voice).
 
