@@ -608,8 +608,8 @@ async def events():
 
 def llm(persona: Persona, system_prompt: str, messages: list[dict], research_depth: str = "auto") -> str:
     """
-    Send a prompt to the LLM service and return the response string, with
-    curly quotes straightened (see persona_text_filter.py).
+    Send a prompt to the LLM service and return the response string,
+    cleaned up (see persona_text_filter.py).
     messages is the conversation so far, ending with the newest input
     (see persona_memory.py); the system prompt goes separately.
 
@@ -638,7 +638,7 @@ def llm(persona: Persona, system_prompt: str, messages: list[dict], research_dep
     # A model that says nothing sends no content at all; treat that as "".
     reply = r.json()["choices"][0]["message"]["content"] or ""
 
-    return persona_text_filter.straighten_quotes(reply)
+    return persona_text_filter.clean_reply(reply)
 
 
 def research_depth_for(text: str) -> str:

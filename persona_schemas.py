@@ -283,6 +283,17 @@ STRAIGHT_QUOTES = (
     ("\u201d", '"'),    # ”  right double quote
 )
 
+# Characters that look like a plain space or hyphen but aren't, swapped for
+# the plain one in every reply (see persona_text_filter.py). gpt-oss puts a
+# narrow no-break space between a time and AM/PM, and non-breaking hyphens in
+# words like "follow-up": right for print, but the voice stumbles on them and
+# a search typed with plain ones doesn't match.
+PLAIN_LOOKALIKES = (
+    ("\u202f", " "),    #    narrow no-break space, as in 12:23 PM
+    ("\u00a0", " "),    #    no-break space
+    ("\u2011", "-"),    # ‑  non-breaking hyphen
+)
+
 
 # ─── Log Sources ──────────────────────────────────────────────────────────────
 
