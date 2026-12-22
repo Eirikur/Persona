@@ -217,12 +217,16 @@ STOP_MAX_WORDS = 8   # more of the owner's own words than this is a sentence, no
 
 # Phrases that open (or bring forward) the data window, which shows what the
 # personas' tools returned. Matched as whole words anywhere in the input,
-# so "show the data, please" works too.
+# so "show the data, please" works too. The "open" forms are here because a
+# persona with the open_source tool would otherwise take "open backstage"
+# as a request to it.
 DATA_PHRASES = (
     "show data",
     "show the data",
     "show me data",
     "show me the data",
+    "open data",
+    "open the data",
 )
 
 # Phrases that open (or bring forward) the Backstage window, which shows
@@ -235,6 +239,10 @@ BACKSTAGE_PHRASES = (
     "show the back stage",
     "show me backstage",
     "show me back stage",
+    "open backstage",
+    "open back stage",
+    "open the backstage",
+    "open the back stage",
 )
 
 # Phrases that open (or bring forward) the Memory window, which shows what
@@ -250,6 +258,11 @@ MEMORY_PHRASES = (
     "show me the memories",
     "show mem zero",
     "show mem0",
+    "open memory",
+    "open the memory",
+    "open memories",
+    "open the memories",
+    "open mem0",
 )
 
 # Phrases that route input to all loaded personas simultaneously.
