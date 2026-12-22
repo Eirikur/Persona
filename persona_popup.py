@@ -7,7 +7,10 @@ first. A second alert brings the open window forward instead of opening
 another, so a persona sending many alerts can't pile up windows.
 
 An alert is "open" until the owner presses one of its buttons; then it
-is "answered", and the button pressed is kept with it.
+is "answered", and the button pressed is kept with it. An alert still open
+when the hub starts is marked "missed" and shown again, and any open alert
+is announced again every REANNOUNCE_SECONDS until it is answered (see
+start_announcer()).
 
 Open alerts, and answered ones from the last week, are saved in
 alerts.json (ALERTS_FILE in persona_schemas.py), so they survive a hub
@@ -34,6 +37,16 @@ DEFAULT_BUTTONS = ["Okay"]
 
 ANSWERED_DAYS_KEPT = 7   # answered alerts older than this leave alerts.json
 
+# An open alert nobody has answered is announced again (notification, and
+# its window brought forward) every REANNOUNCE_SECONDS: a "leave now for
+# the appointment" alert must not sit unseen behind other windows.
+REANNOUNCE_SECONDS     = 5 * 60
+ANNOUNCER_LOOK_SECONDS = 30      # how often the announcer looks
+
+# At hub startup, alerts left open are shown again this long after the hub
+# starts: the chat window starts last, and the alert window is placed beside it.
+STARTUP_SHOW_DELAY_SECONDS = 20
+
 ALERT_WINDOW_WIDTH = 1200
 
 # 127.0.0.1, not localhost: Chromium keeps a zoom level per host name, and
@@ -53,7 +66,9 @@ ALERT_WINDOW_PREFIX = "Alert from "
 # Every kept alert, oldest first. Each is a dict:
 #   id, persona, title, message, buttons, state ("open" or "answered"),
 #   sent (seconds since 1970), sent_text ("Sunday 4:12 PM"),
-#   answer (the button pressed, or ""), answered (seconds, or 0)
+#   answer (the button pressed, or ""), answered (seconds, or 0),
+#   missed (True if it was still open at a hub start),
+#   announced (seconds: when it was last shown or announced)
 alerts = []
 
 # The highest id ever given, saved with the alerts, so an id is never
@@ -168,6 +183,8 @@ def add_alert(persona: str, title: str, message: str, buttons: list[str]) -> dic
             "sent_text": time_text(now),
             "answer":    "",
             "answered":  0,
+            "missed":    False,
+            "announced": now,
         }
         alerts.append(alert)
         save()
@@ -230,7 +247,91 @@ def notify(alert: dict) -> None:
     if alert["title"]:
         summary = summary + ": " + alert["title"]
 
+    if alert.get("missed"):
+        summary = "Missed — " + summary
+
     try:
         subprocess.Popen(["notify-send", summary, alert["message"]])
     except FileNotFoundError:
         print("notify: notify-send not found -- skipping")
+
+
+# ─── Missed Alerts and Announcing Again ───────────────────────────────────────
+
+def mark_missed() -> None:
+    """
+    Mark every open alert as missed: it was still open when the hub
+    stopped, so the owner may never have seen it. Called once at hub
+    startup, after load(). The announcer then shows them again.
+    """
+    with alerts_lock:
+        found = [alert for alert in alerts if alert["state"] == "open"]
+
+        for alert in found:
+            alert["missed"]    = True
+            alert["announced"] = 0
+
+        if found:
+            save()
+
+    for alert in found:
+        log_event("missed", alert)
+
+
+def take_alerts_to_announce() -> list[dict]:
+    """
+    Every open alert not shown or announced for REANNOUNCE_SECONDS, marked
+    as announced now, saved and logged. A missed alert from startup comes
+    first time round, since its "announced" is 0.
+    """
+    now   = time.time()
+    taken = []
+
+    with alerts_lock:
+        for alert in alerts:
+            if alert["state"] != "open":
+                continue
+
+            if now - alert.get("announced", 0) < REANNOUNCE_SECONDS:
+                continue
+
+            alert["announced"] = now
+            taken.append(alert)
+
+        if taken:
+            save()
+
+    for alert in taken:
+        log_event("announced again", alert)
+
+    return taken
+
+
+def start_announcer(chat_title: str) -> None:
+    """
+    Start the announcer thread. STARTUP_SHOW_DELAY_SECONDS after the hub
+    starts it shows the missed alerts again; from then on, every
+    ANNOUNCER_LOOK_SECONDS, any open alert unanswered for REANNOUNCE_SECONDS
+    gets its notification again and its window brought forward.
+    """
+
+    def announce_forever():
+        """The announcer thread's loop."""
+        time.sleep(STARTUP_SHOW_DELAY_SECONDS)
+
+        while True:
+            taken    = take_alerts_to_announce()
+            personas = []
+
+            for alert in taken:
+                notify(alert)
+                if alert["persona"] not in personas:
+                    personas.append(alert["persona"])
+
+            for persona in personas:
+                show_window(persona, chat_title)
+
+            time.sleep(ANNOUNCER_LOOK_SECONDS)
+
+    threading.Thread(target=announce_forever, daemon=True).start()
+

@@ -346,7 +346,11 @@ async def startup_event():
     start_tailing(emit_log_line)
 
     # Pop-up alerts kept from before the restart (see persona_popup.py).
+    # Any still open are marked missed; the announcer shows them again
+    # shortly, then re-announces open alerts every 5 minutes.
     persona_popup.load()
+    persona_popup.mark_missed()
+    persona_popup.start_announcer(CHAT_WINDOW_TITLE)
 
     # Timers kept from before the restart; any that came due while the hub
     # was down fire on the checker's first pass (see persona_timers.py).
