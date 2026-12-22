@@ -130,7 +130,7 @@ NOTIFY_ON_BUBBLE   = True
 # Providers that run on this machine rather than over the network -- the chat
 # UI shows local providers in plain text and remote ones in the highlight
 # color, so a glance says whether a reply left the box.
-LOCAL_PROVIDERS = ("ollama", "echo")
+LOCAL_PROVIDERS = ("ollama", "lemonade", "echo")
 
 # What the bubble shows for a provider, where the plain name would confuse.
 # The echo provider is not a service, so its bubble just says "internal"

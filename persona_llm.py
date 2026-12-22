@@ -55,6 +55,10 @@ MAX_TOOL_ROUNDS = 3   # safety valve against a model that never stops calling to
 # Default models live in persona_schemas.DEFAULT_MODELS.
 PROVIDERS = {
     "ollama":     ("http://localhost:11434/v1",  None,               DEFAULT_MODELS["ollama"]),
+    # Lemonade (AMD's local model server, the lemond user service): serves
+    # llama.cpp, vLLM and others behind one OpenAI-style API. One LLM is
+    # loaded at a time, so local personas should share one model.
+    "lemonade":   ("http://127.0.0.1:13305/api/v1", None,            DEFAULT_MODELS["lemonade"]),
     "openai":     (None,                         "OPENAI_API_KEY",   DEFAULT_MODELS["openai"]),
     "cerebras":   ("https://api.cerebras.ai/v1", "CEREBRAS_API_KEY", DEFAULT_MODELS["cerebras"]),
     # Perplexity as a persona's own model is switched off: its old

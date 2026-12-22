@@ -105,7 +105,7 @@ PRICE_URLS = {
 }
 
 # Providers that run on this machine: every turn costs nothing.
-FREE_PROVIDERS = ("ollama", "echo")
+FREE_PROVIDERS = ("ollama", "lemonade", "echo")
 
 
 # ─── Default Models ───────────────────────────────────────────────────────────
@@ -115,6 +115,7 @@ FREE_PROVIDERS = ("ollama", "echo")
 # "echo" never calls a model; its entry is only the label shown on the bubble.
 DEFAULT_MODELS = {
     "ollama":     "gemma3:12b",
+    "lemonade":   "gpt-oss-120b-mxfp-GGUF",
     "openai":     "gpt-4o-mini",
     "cerebras":   "qwen-3.8-27b",
     # "perplexity": "sonar",   switched off, see PROVIDERS in persona_llm.py
@@ -125,6 +126,7 @@ DEFAULT_MODELS = {
 # How System says each provider's name out loud.
 PROVIDER_NAMES = {
     "ollama":     "Ollama",
+    "lemonade":   "Lemonade",
     "openai":     "OpenAI",
     "cerebras":   "Cerebras",
     "openrouter": "OpenRouter",
