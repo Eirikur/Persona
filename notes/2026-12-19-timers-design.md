@@ -130,6 +130,24 @@ Al template, or Sal's prompt.md), and the rule for a missing time
   Later; smarter things after that.
 
 
+## Where it stopped (2026-12-22) — done, merged to main
+
+- **Missed alerts + re-announce** (36f842f): alerts open at hub start are
+  marked "Missed — sent ..." and shown again 20 s later; any open alert is
+  re-notified and brought forward every 5 minutes until answered.
+- **Wake-up** (c06288d, persona_wake.py + persona_wake.sh): the hub keeps
+  one systemd user timer, persona-wake.timer, 2 minutes before its soonest
+  timer that wakes Persona (one-time, or repeating daily or less often;
+  owner: morning pills and evening pills are two daily timers). It starts
+  Persona only if the hub is down. Tested: Persona stopped 16:37:35,
+  started by systemd 16:39:33, timer fired on time 16:41:33.
+  Not covered: a suspended machine (WakeSystem=), being logged out.
+- **Merged** `timers` into `main` (fast-forward), plan in
+  notes/2026-12-22-merge-timers.md.
+- **Later, if wanted:** shorthand test script (old step 5); a Timers tab;
+  mem0 learning actions from the tool log.
+
+
 ## Where it stopped (2026-12-21, afternoon) — step 4 done, in daily use
 
 - **Step 4 built:** set_timer / list_timers / cancel_timer for Sal and Hal
