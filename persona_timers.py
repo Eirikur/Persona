@@ -133,6 +133,12 @@ def waiting_timers(persona: str) -> list[dict]:
     return found
 
 
+def every_waiting_timer() -> list[dict]:
+    """Copies of every persona's waiting timers, for the wake-up (see persona_wake.py)."""
+    with timers_lock:
+        return [dict(timer) for timer in timers if timer["state"] == "waiting"]
+
+
 # ─── Saving and Logging ───────────────────────────────────────────────────────
 
 def load() -> None:

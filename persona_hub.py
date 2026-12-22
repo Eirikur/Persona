@@ -54,6 +54,7 @@ import persona_prompts
 import persona_research_files
 import persona_text_filter
 import persona_timers
+import persona_wake
 
 load_dotenv()   # API keys from .env (mem0's, for persona_memory.py)
 
@@ -356,6 +357,7 @@ async def startup_event():
     # was down fire on the checker's first pass (see persona_timers.py).
     persona_timers.load()
     persona_timers.start_checker(timer_fired)
+    rearm_wake()
 
     threading.Thread(target=check_providers, daemon=True).start()
 
@@ -1701,6 +1703,18 @@ def timer_notice(timer: dict) -> str:
     return text + ": " + timer["note"]
 
 
+def rearm_wake() -> None:
+    """
+    Point the systemd wake-up at the soonest timer that should start
+    Persona if it's stopped (see persona_wake.py). Called whenever the
+    timers change: at startup, and after each set, cancel and fire.
+    """
+    try:
+        print(persona_wake.arm(persona_timers.every_waiting_timer()))
+    except Exception as err:
+        print("wake-up: couldn't set it: " + str(err))
+
+
 def timer_fired(timer: dict) -> None:
     """
     The checker found a timer due: note it in hub.log and Trace, then hand
@@ -1714,6 +1728,8 @@ def timer_fired(timer: dict) -> None:
 
     print(text)
     emit("timer", text, persona=timer["persona"], error=False)
+
+    rearm_wake()
 
     threading.Thread(target=deliver_timer, args=(timer,), daemon=True).start()
 
@@ -1747,6 +1763,7 @@ def timer_set(req: TimerRequest):
         raise HTTPException(status_code=400, detail=str(err))
 
     emit("timer", timer_notice(timer), persona=timer["persona"], error=False)
+    rearm_wake()
     return timer
 
 
@@ -1764,6 +1781,7 @@ def timer_cancel(timer_id: int):
         raise HTTPException(status_code=404, detail="no such waiting timer")
 
     emit("timer", timer_notice(timer), persona=timer["persona"], error=False)
+    rearm_wake()
     return timer
 
 
