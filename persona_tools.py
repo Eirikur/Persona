@@ -430,13 +430,18 @@ def open_source(args: dict, persona: str) -> str:
                          + str(len(sources)) + " sources.")
             continue
 
+        # The hub checks the page after opening it, so allow it time.
         title, url = sources[number]
-        answer = httpx.post(HUB_URL + "/open_link", json={"url": url}, timeout=5.0)
+        answer = httpx.post(HUB_URL + "/open_link", json={"url": url}, timeout=15.0)
+        result = answer.json()
 
-        if answer.status_code == 200:
-            lines.append("Opened source " + str(number) + ", " + title + ", in the owner's browser.")
+        if not result["opened"]:
+            lines.append("Couldn't open source " + str(number) + ": " + result["problem"] + ".")
+        elif result["problem"]:
+            lines.append("Opened source " + str(number) + ", " + title + ", but "
+                         + result["problem"] + ". Tell the owner.")
         else:
-            lines.append("Couldn't open source " + str(number) + ".")
+            lines.append("Opened source " + str(number) + ", " + title + ", in the owner's browser.")
 
     if len(numbers) > OPEN_SOURCES_MAX:
         lines.append("Only the first " + str(OPEN_SOURCES_MAX) + " were opened; ask the owner "

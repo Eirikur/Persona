@@ -1705,11 +1705,12 @@ def research_shown(persona: str):
 
 @app.post("/open_link")
 def open_link(req: LinkRequest):
-    """Open a link from a Persona page in the owner's own browser. http and https only."""
-    if not persona_research_window.open_link(req.url):
-        raise HTTPException(status_code=400, detail="only http and https links are opened")
-
-    return {"opened": req.url}
+    """
+    Open a link in the owner's own browser and bring it forward. Returns
+    {"opened", "problem"} (see persona_research_window.open_link); the
+    open_source tool passes the problem on to the persona.
+    """
+    return persona_research_window.open_link(req.url)
 
 
 @app.get("/popup/{persona}")
