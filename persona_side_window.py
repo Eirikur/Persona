@@ -117,6 +117,40 @@ def open_window(title: str, url: str, width: int, chat_title: str) -> None:
     print(title + ": did not appear within 5 s, not placed")
 
 
+def close_windows(title_pattern: str) -> int:
+    """
+    Close every window whose title matches this xdotool pattern, e.g.
+    "^Persona Backstage$" or "^Research from ". The pattern is anchored by
+    the caller, so a terminal whose title mentions Persona is never closed.
+    Closing a side window never shuts Persona down. Returns how many closed.
+    """
+    # xdotool can be slow while other windows are closing, and a slow or
+    # empty search looks the same as "no such window", so look twice.
+    output = ""
+    for attempt in range(2):
+        try:
+            output = subprocess.check_output(
+                ["xdotool", "search", "--name", title_pattern],
+                stderr=subprocess.DEVNULL, timeout=5,
+            ).decode()
+        except FileNotFoundError:
+            return 0
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            output = ""
+
+        if output.strip():
+            break
+
+        time.sleep(0.5)
+
+    closed = 0
+    for window_id in output.split():
+        subprocess.run(["wmctrl", "-i", "-c", hex(int(window_id))], timeout=2)
+        closed = closed + 1
+
+    return closed
+
+
 def show_window(title: str, url: str, width: int, chat_title: str) -> None:
     """Bring a side window to the front, opening it first if it isn't open."""
     try:

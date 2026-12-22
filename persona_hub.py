@@ -56,6 +56,7 @@ import persona_text_filter
 import persona_timers
 import persona_wake
 import persona_research_window
+from persona_side_window import close_windows
 
 load_dotenv()   # API keys from .env (mem0's, for persona_memory.py)
 
@@ -263,6 +264,36 @@ MEMORY_PHRASES = (
     "open memories",
     "open the memories",
     "open mem0",
+)
+
+# Phrases that close a side window, matched like DATA_PHRASES. Each list
+# goes with a window title pattern in close_window_command(). Research
+# windows are one per persona ("Research from Sal"); one phrase closes all.
+DATA_CLOSE_PHRASES = (
+    "close data",
+    "close the data",
+)
+
+BACKSTAGE_CLOSE_PHRASES = (
+    "close backstage",
+    "close back stage",
+    "close the backstage",
+    "close the back stage",
+)
+
+MEMORY_CLOSE_PHRASES = (
+    "close memory",
+    "close the memory",
+    "close memories",
+    "close the memories",
+    "close mem0",
+)
+
+RESEARCH_CLOSE_PHRASES = (
+    "close research",
+    "close the research",
+    "close sources",
+    "close the sources",
 )
 
 # Phrases that route input to all loaded personas simultaneously.
@@ -1243,6 +1274,30 @@ def absent_persona_named(spoken_words: str, loaded: list[str]) -> str:
     return ""
 
 
+def close_window_command(spoken_words: str) -> bool:
+    """
+    If the input says to close a side window ("close backstage", "close
+    the research"), close it and return True. Returns False otherwise, and
+    the input goes on through dispatch.
+    """
+    commands = (
+        (DATA_CLOSE_PHRASES,      "^" + persona_data_window.DATA_WINDOW_TITLE + "$",   "data"),
+        (BACKSTAGE_CLOSE_PHRASES, "^" + persona_backstage.BACKSTAGE_WINDOW_TITLE + "$", "Backstage"),
+        (MEMORY_CLOSE_PHRASES,    "^" + persona_memory_window.MEMORY_WINDOW_TITLE + "$", "Memory"),
+        (RESEARCH_CLOSE_PHRASES,  "^" + persona_research_window.RESEARCH_WINDOW_PREFIX, "research"),
+    )
+
+    for phrases, title_pattern, window in commands:
+        for phrase in phrases:
+            if " " + phrase + " " in " " + spoken_words + " ":
+                closed = close_windows(title_pattern)
+                print(window + " window: close (" + str(closed) + " closed)")
+                emit("log", "closing the " + window + " window")
+                return True
+
+    return False
+
+
 def dispatch(text: str, typed: bool = False, replayed: bool = False) -> tuple[list[str], bool]:
     """
     Decide which loaded personas should respond to this input, and whether
@@ -1357,6 +1412,9 @@ def dispatch(text: str, typed: bool = False, replayed: bool = False) -> tuple[li
         reply = voice_command(words)
         print(reply)
         emit("log", reply)
+        return [], True
+
+    if close_window_command(spoken_words):
         return [], True
 
     for phrase in DATA_PHRASES:
