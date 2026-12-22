@@ -55,6 +55,7 @@ import persona_research_files
 import persona_text_filter
 import persona_timers
 import persona_wake
+import persona_research_window
 
 load_dotenv()   # API keys from .env (mem0's, for persona_memory.py)
 
@@ -527,8 +528,12 @@ def chat_window_focused() -> bool:
         persona_memory_window.MEMORY_WINDOW_TITLE,
     )
 
-    # An alert window ("Alert from Sal") counts too.
+    # An alert window ("Alert from Sal") counts too, and so does a
+    # research window ("Research from Sal").
     if name.startswith(persona_popup.ALERT_WINDOW_PREFIX):
+        return True
+
+    if name.startswith(persona_research_window.RESEARCH_WINDOW_PREFIX):
         return True
 
     return name == CHAT_WINDOW_TITLE or name in side_windows
@@ -1457,6 +1462,15 @@ class PopupRequest(BaseModel):
     buttons: list[str] = []       # none given = just "Okay"
 
 
+class ResearchShowRequest(BaseModel):
+    persona: str          # display name of the persona showing it, e.g. "Sal"
+    file:    str = ""     # a research file name; "" = the persona's newest
+
+
+class LinkRequest(BaseModel):
+    url: str
+
+
 class PopupAnswer(BaseModel):
     button: str   # the label of the button the owner pressed
 
@@ -1662,6 +1676,40 @@ def popup(req: PopupRequest):
                      args=(alert["persona"], CHAT_WINDOW_TITLE), daemon=True).start()
 
     return alert
+
+
+@app.post("/research/show")
+def research_show(req: ResearchShowRequest):
+    """
+    A persona shows the owner one of its research results in full, in its
+    "Research from Sal" window (see persona_research_window.py). 404 if
+    the persona has no such research.
+    """
+    name = persona_research_window.choose(req.persona, req.file)
+    if not name:
+        raise HTTPException(status_code=404, detail="no such research to show")
+
+    emit("research", req.persona + " shows research: " + name, persona=req.persona, error=False)
+
+    threading.Thread(target=persona_research_window.show_window,
+                     args=(req.persona, CHAT_WINDOW_TITLE), daemon=True).start()
+
+    return {"name": name}
+
+
+@app.get("/research/shown/{persona}")
+def research_shown(persona: str):
+    """The research this persona is showing, for its research window: {"name", "text"}."""
+    return persona_research_window.shown_research(persona)
+
+
+@app.post("/open_link")
+def open_link(req: LinkRequest):
+    """Open a link from a Persona page in the owner's own browser. http and https only."""
+    if not persona_research_window.open_link(req.url):
+        raise HTTPException(status_code=400, detail="only http and https links are opened")
+
+    return {"opened": req.url}
 
 
 @app.get("/popup/{persona}")

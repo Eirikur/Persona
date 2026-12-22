@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Research</title>
+<script>
+  // ─── Window Title ──────────────────────────────────────────────────────────
+  // Set first, before anything draws: the hub finds this window by its
+  // title, "Research from Sal", which must match window_title() in
+  // persona_research_window.py. The persona's name comes from the address,
+  // persona_research.html?persona=Sal.
+  const persona = new URLSearchParams(location.search).get('persona') || '';
+  document.title = 'Research from ' + persona;
+</script>
+<style>
+  /* ─── Fonts and Colors (same as persona_memory.html) ───────────────────── */
+
+  @font-face {
+    font-family: 'Lucida Casual';
+    src: url('fonts/lucida-casual.ttf') format('truetype');
+    font-weight: 400; font-style: normal;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:          #1E2B35;
+    --surface:     #2A3C48;
+    --border:      #304454;
+    --text:        #C4CDD5;
+    --text-muted:  #607080;
+    --text-info:   #8FA0AE;
+    --accent:      #b8956a;
+    --font-ui:     'Lucida Casual', 'Lucida Sans', sans-serif;
+    --radius:      10px;
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 18px;
+    line-height: 1.5;
+  }
+
+
+  /* ─── Header ───────────────────────────────────────────────────────────── */
+
+  header {
+    position: sticky;
+    top: 0;
+    padding: 12px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+
+  /* ─── The Research Text ────────────────────────────────────────────────── */
+
+  #research {
+    padding: 16px 20px;
+  }
+
+  .question {
+    color: var(--accent);
+    font-size: 21px;
+    margin-bottom: 6px;
+  }
+
+  .about {
+    color: var(--text-info);
+    font-size: 14px;
+  }
+
+  .line {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-height: 0.75em;
+  }
+
+  .source {
+    padding-left: 2em;
+    text-indent: -2em;
+  }
+
+  a {
+    color: var(--accent);
+  }
+
+  #empty {
+    color: var(--text-muted);
+  }
+</style>
+</head>
+<body>
+
+<header id="heading"></header>
+<div id="research"></div>
+
+<script>
+  document.getElementById('heading').textContent = 'Research from ' + persona;
+
+
+  // ─── Drawing One Line ──────────────────────────────────────────────────────
+
+  // A web address anywhere in a line becomes a link.
+  const URL_PATTERN  = /(https?:\/\/[^\s)]+)/;
+
+  // **bold** in Perplexity's answer is drawn bold, without the stars.
+  const BOLD_PATTERN = /\*\*([^*]+)\*\*/;
+
+
+  // Add plain text to an element, drawing any **bold** parts bold.
+  function addText(parent, text) {
+    const parts = text.split(BOLD_PATTERN);
+
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2 === 1) {
+        const strong = document.createElement('strong');
+        strong.textContent = parts[i];
+        parent.appendChild(strong);
+      } else {
+        parent.appendChild(document.createTextNode(parts[i]));
+      }
+    }
+  }
+
+
+  // One line of the research file, with its web addresses as links.
+  function drawLine(text, className) {
+    const line = document.createElement('div');
+    line.className = className;
+
+    const parts = text.split(URL_PATTERN);
+
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2 === 1) {
+        const link = document.createElement('a');
+        link.href        = parts[i];
+        link.textContent = parts[i];
+        link.onclick     = event => openLink(event, parts[i]);
+        line.appendChild(link);
+      } else {
+        addText(line, parts[i]);
+      }
+    }
+
+    return line;
+  }
+
+
+  // ─── Drawing the Whole Result ──────────────────────────────────────────────
+
+  // The saved file: "# Research: <question>", a "- asked: ..." list, then
+  // the answer, then "Sources:" and one numbered source per line.
+  function drawResearch(text) {
+    const box = document.getElementById('research');
+    box.replaceChildren();
+
+    if (!text) {
+      const empty = document.createElement('p');
+      empty.id = 'empty';
+      empty.textContent = 'No research to show yet.';
+      box.appendChild(empty);
+      return;
+    }
+
+    let inSources = false;
+
+    for (const line of text.split('\n')) {
+      if (line.startsWith('# Research: ')) {
+        box.appendChild(drawLine(line.slice('# Research: '.length), 'question'));
+      } else if (line.startsWith('- ')) {
+        box.appendChild(drawLine(line.slice(2), 'about'));
+      } else if (line === 'Sources:') {
+        inSources = true;
+        box.appendChild(drawLine(line, 'line question'));
+      } else if (inSources) {
+        box.appendChild(drawLine(line, 'line source'));
+      } else {
+        box.appendChild(drawLine(line, 'line'));
+      }
+    }
+
+    window.scrollTo(0, 0);
+  }
+
+
+  // Fetch the research this persona is showing, and draw it.
+  async function loadResearch() {
+    const response = await fetch('/research/shown/' + encodeURIComponent(persona));
+    const research = await response.json();
+
+    drawResearch(research.text);
+  }
+
+
+  // ─── Links ─────────────────────────────────────────────────────────────────
+
+  // A link opens in the owner's own browser (the hub runs xdg-open), not
+  // inside Persona's Chromium.
+  async function openLink(event, url) {
+    event.preventDefault();
+
+    await fetch('/open_link', {
+      method:  'POST',
+      headers: {'Content-Type': 'application/json'},
+      body:    JSON.stringify({url: url}),
+    });
+  }
+
+
+  // ─── Listening ─────────────────────────────────────────────────────────────
+
+  // Redraw on a "research" notice about this persona: it has chosen
+  // something new to show. Closing this window never shuts Persona down.
+  const events = new EventSource('/events');
+
+  events.onopen = () => {
+    loadResearch();
+  };
+
+  events.onmessage = e => {
+    const data = JSON.parse(e.data);
+
+    if (data.type === 'research' && data.persona === persona) {
+      loadResearch();
+    }
+  };
+</script>
+
+</body>
+</html>

@@ -310,9 +310,50 @@ READ_RESEARCH_SCHEMA = {
 }
 
 
-# ─── Pop-up Alert ─────────────────────────────────────────────────────────────
+# ─── Show Research ────────────────────────────────────────────────────────────
 
-HUB_URL = "http://127.0.0.1:8400"
+HUB_URL = "http://127.0.0.1:8400"    # the hub, for tools that show things on screen
+
+
+def show_research(args: dict, persona: str) -> str:
+    """
+    Open the persona's whole research result, with its source links, in
+    the owner's "Research from Sal" window (see persona_research_window.py).
+    Needs the persona's name, so its TOOLS entry has "needs_persona".
+    """
+    request = {"persona": persona, "file": args.get("file", "")}
+    answer  = httpx.post(HUB_URL + "/research/show", json=request, timeout=5.0)
+
+    if answer.status_code == 404:
+        return "Nothing shown: you have no research result by that name."
+
+    answer.raise_for_status()
+
+    return ("The full research result, " + answer.json()["name"] + ", is open on the "
+            + "owner's screen with its source links. Just say it's there; don't read it out.")
+
+
+SHOW_RESEARCH_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "show_research",
+        "description": ("Show the owner a research result in full, with clickable "
+                        "source links, in a window on their screen. Use it when the "
+                        "answer is longer than you can say in a few sentences, or "
+                        "when the owner asks for the sources, links or details. "
+                        "Leave out file for your newest research."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string",
+                         "description": "An older research file name from your prompt; leave out for the newest."},
+            },
+        },
+    },
+}
+
+
+# ─── Pop-up Alert ─────────────────────────────────────────────────────────────
 
 
 def popup(args: dict, persona: str) -> str:
@@ -534,6 +575,7 @@ TOOLS = {
     "research":      {"schema": RESEARCH_SCHEMA,      "run": research},
     "read_research": {"schema": READ_RESEARCH_SCHEMA, "run": read_research},
     "popup":         {"schema": POPUP_SCHEMA,         "run": popup,         "needs_persona": True},
+    "show_research": {"schema": SHOW_RESEARCH_SCHEMA, "run": show_research, "needs_persona": True},
     "set_timer":     {"schema": SET_TIMER_SCHEMA,     "run": set_timer,     "needs_persona": True},
     "list_timers":   {"schema": LIST_TIMERS_SCHEMA,   "run": list_timers,   "needs_persona": True},
     "cancel_timer":  {"schema": CANCEL_TIMER_SCHEMA,  "run": cancel_timer,  "needs_persona": True},
