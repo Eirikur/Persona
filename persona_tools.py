@@ -353,6 +353,121 @@ SHOW_RESEARCH_SCHEMA = {
 }
 
 
+# ─── Open a Source ────────────────────────────────────────────────────────────
+
+OPEN_SOURCES_MAX = 5    # most links opened by one request, so a mishearing can't open 15 tabs
+
+# One line of a research file's source list: "5. Title (date) https://..."
+SOURCE_LINE = r"^(\d+)\. (.*) (https?://\S+)$"
+
+
+def research_for_sources(persona: str) -> dict:
+    """
+    The research whose sources "open number 5" means: the one showing in
+    the persona's research window, or else its newest. {"name", "text"};
+    both "" if the persona has none.
+    """
+    try:
+        answer = httpx.get(HUB_URL + "/research/shown/" + persona, timeout=5.0)
+        shown  = answer.json()
+        if shown["name"]:
+            return shown
+    except httpx.HTTPError:
+        pass
+
+    newest = persona_research_files.recent_research(persona)
+    if not newest:
+        return {"name": "", "text": ""}
+
+    return {"name": newest[0]["name"], "text": newest[0]["text"]}
+
+
+def source_list(text: str) -> dict:
+    """The numbered sources in a research file's text: number -> (title, url)."""
+    sources    = {}
+    in_sources = False
+
+    for line in text.splitlines():
+        if line == "Sources:":
+            in_sources = True
+            continue
+
+        found = re.match(SOURCE_LINE, line)
+        if in_sources and found:
+            sources[int(found.group(1))] = (found.group(2), found.group(3))
+
+    return sources
+
+
+def open_source(args: dict, persona: str) -> str:
+    """
+    Open sources from the persona's research in the owner's own browser,
+    by their numbers in the source list (via the hub's /open_link). Needs
+    the persona's name, so its TOOLS entry has "needs_persona".
+    """
+    numbers = args.get("numbers") or []
+
+    # A model may send one number on its own instead of a list.
+    if not isinstance(numbers, list):
+        numbers = [numbers]
+
+    research = research_for_sources(persona)
+    if not research["name"]:
+        return "Nothing opened: you have no research with sources."
+
+    sources = source_list(research["text"])
+    lines   = []
+
+    for number in numbers[:OPEN_SOURCES_MAX]:
+        try:
+            number = int(number)
+        except (TypeError, ValueError):
+            lines.append("No source " + repr(number) + ": not a number.")
+            continue
+
+        if number not in sources:
+            lines.append("No source " + str(number) + ": this research has "
+                         + str(len(sources)) + " sources.")
+            continue
+
+        title, url = sources[number]
+        answer = httpx.post(HUB_URL + "/open_link", json={"url": url}, timeout=5.0)
+
+        if answer.status_code == 200:
+            lines.append("Opened source " + str(number) + ", " + title + ", in the owner's browser.")
+        else:
+            lines.append("Couldn't open source " + str(number) + ".")
+
+    if len(numbers) > OPEN_SOURCES_MAX:
+        lines.append("Only the first " + str(OPEN_SOURCES_MAX) + " were opened; ask the owner "
+                     + "before opening more.")
+
+    if not lines:
+        return "Nothing opened: no source numbers were given."
+
+    return "\n".join(lines) + "\n(From " + research["name"] + ".) Name what opened, briefly."
+
+
+OPEN_SOURCE_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "open_source",
+        "description": ("Open sources from your research in the owner's web browser, by "
+                        "their numbers in the source list, when the owner says \"open "
+                        "number 5\" or \"open 2 and 7\". Uses the research showing in "
+                        "the research window, or else your newest."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "numbers": {"type": "array", "items": {"type": "integer"},
+                            "description": "The source numbers, e.g. [5] or [2, 7]."},
+            },
+            "required": ["numbers"],
+        },
+    },
+}
+
+
 # ─── Pop-up Alert ─────────────────────────────────────────────────────────────
 
 
@@ -576,6 +691,7 @@ TOOLS = {
     "read_research": {"schema": READ_RESEARCH_SCHEMA, "run": read_research},
     "popup":         {"schema": POPUP_SCHEMA,         "run": popup,         "needs_persona": True},
     "show_research": {"schema": SHOW_RESEARCH_SCHEMA, "run": show_research, "needs_persona": True},
+    "open_source":   {"schema": OPEN_SOURCE_SCHEMA,   "run": open_source,   "needs_persona": True},
     "set_timer":     {"schema": SET_TIMER_SCHEMA,     "run": set_timer,     "needs_persona": True},
     "list_timers":   {"schema": LIST_TIMERS_SCHEMA,   "run": list_timers,   "needs_persona": True},
     "cancel_timer":  {"schema": CANCEL_TIMER_SCHEMA,  "run": cancel_timer,  "needs_persona": True},
