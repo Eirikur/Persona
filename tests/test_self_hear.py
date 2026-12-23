@@ -473,8 +473,8 @@ def test_typed_stop_stops_a_talking_persona():
 
 
 def test_display_names():
-    """The internal key "default" is Sal; other keys just get a capital letter."""
-    assert hub.display_name("default") == "Sal"
+    """A persona's display name is its key with a capital letter."""
+    assert hub.display_name("sal")     == "Sal"
     assert hub.display_name("echo")    == "Echo"
 
 

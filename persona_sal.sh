@@ -79,15 +79,14 @@ fi
 
 # ─── Sal Only, Open Mode ──────────────────────────────────────────────────────
 
-# Sal's persona is named "default" inside Persona.
-curl -sf -X POST "$HUB/persona/default/load" > /dev/null
+curl -sf -X POST "$HUB/persona/sal/load" > /dev/null
 
 # Everyone else in the room leaves.
 others="$(curl -sf "$HUB/state" | python3 -c '
 import json, sys
 loaded = json.load(sys.stdin)["loaded_personas"]
 for name in loaded:
-    if name != "default":
+    if name != "sal":
         print(name)
 ')"
 
