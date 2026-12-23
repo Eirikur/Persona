@@ -1633,7 +1633,6 @@ def get_state():
     }
 
 
-@app.post("/persona/{persona_name}/load")
 def local_server_conflict(persona_name: str) -> str:
     """
     If this persona's model server runs on this machine (LOCAL_MODEL_SERVERS)
@@ -1673,6 +1672,7 @@ def warn_local_server_conflict(persona_name: str) -> None:
     say_summary(text)
 
 
+@app.post("/persona/{persona_name}/load")
 def load_persona(persona_name: str):
     """Bring a persona into the chat room, so it hears input and may reply."""
     if persona_name not in state.personas:
