@@ -300,6 +300,12 @@ MODELS_PHRASES = (
     "show the persona models",
     "open persona models",
     "open the persona models",
+    "open models window",
+    "open model window",
+    "open the model window",
+    "show models window",
+    "show model window",
+    "show the model window",
 )
 
 # Phrases that close a side window, matched like DATA_PHRASES. Each list
@@ -322,6 +328,12 @@ MODELS_CLOSE_PHRASES = (
     "close the models",
     "close persona models",
     "close the persona models",
+    # As Whisper has heard them (2026-12-23):
+    "closed models",
+    "close model window",
+    "close the model window",
+    "close models window",
+    "closed model window",
 )
 
 MEMORY_CLOSE_PHRASES = (
