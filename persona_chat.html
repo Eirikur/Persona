@@ -536,6 +536,14 @@
     max-width: 420px;
   }
 
+  /* Apply sits under the fields, not pushed to the right like other
+     .test-btn buttons. Dim until something on the tab has changed. */
+  #persona-apply { margin-left: 0; }
+  #persona-apply:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
   /* ── test panel ── */
   #panel-test {
     padding: 22px 24px;
@@ -721,6 +729,13 @@
     <div class="setting-row">
       <label></label>
       <span id="persona-model-note" class="setting-note"></span>
+    </div>
+
+    <!-- Applies everything on this tab, for the picked persona only. -->
+    <div class="setting-row">
+      <label></label>
+      <button id="persona-apply" class="test-btn" disabled>Apply</button>
+      <span id="persona-apply-note" class="setting-note"></span>
     </div>
 
   </div>
@@ -911,8 +926,10 @@
 
   // Persona keys are internal ("sal"); this is the one place that
   // maps a key to what the user should actually see.
+  // The key with a capital letter, e.g. "Sal" for "sal".
   function personaDisplayName(name) {
-    return name ? name : 'sal';
+    const key = name ? name : 'sal';
+    return key.charAt(0).toUpperCase() + key.slice(1);
   }
 
   // Bubbles have room for the full name; the roster strip does not.
@@ -1377,6 +1394,8 @@
   const personaModelInput     = document.getElementById('persona-model');
   const personaModelList      = document.getElementById('persona-model-list');
   const personaModelNote      = document.getElementById('persona-model-note');
+  const personaApplyBtn       = document.getElementById('persona-apply');
+  const personaApplyNote      = document.getElementById('persona-apply-note');
 
   // The same providers as the Settings tab, so the list lives in one place.
   personaProviderSelect.innerHTML = providerSelect.innerHTML;
@@ -1385,6 +1404,10 @@
   // persona's settings as the hub last reported them.
   let pickedPersona   = null;
   let personaSettings = {};
+
+  // Whose settings the fields were last filled with. Until they are filled
+  // for the picked persona, whatever they hold is not an edit.
+  let fieldsFilledFor = null;
 
   // Read every persona's settings from the hub and draw the panel. The
   // first time, the picked persona is the hub's active one.
@@ -1399,8 +1422,34 @@
         }
 
         drawPicker(s.personas, s.loaded_personas);
+
+        // Coming back to the tab keeps an edit that wasn't applied.
+        if (personaFieldsChanged()) {
+          updateApplyButton();
+          return;
+        }
+
         showPickedPersona();
       });
+  }
+
+
+  // True if the fields differ from the picked persona's settings in the hub.
+  function personaFieldsChanged() {
+    const settings = personaSettings[pickedPersona];
+    if (!settings) return false;
+    if (fieldsFilledFor !== pickedPersona) return false;
+
+    const providerChanged = personaProviderSelect.value !== settings.provider;
+    const modelChanged    = personaModelInput.value.trim() !== (settings.model || '');
+
+    return providerChanged || modelChanged;
+  }
+
+
+  // Apply is only lit when there is something to apply.
+  function updateApplyButton() {
+    personaApplyBtn.disabled = !personaFieldsChanged();
   }
 
   // The picker: every persona, white if in the room and dim if not, like
@@ -1426,7 +1475,10 @@
 
     personaProviderSelect.value = settings.provider;
     personaModelInput.value     = settings.model || '';
+    personaApplyNote.textContent = '';
+    fieldsFilledFor = pickedPersona;
 
+    updateApplyButton();
     loadModelList(settings.provider);
   }
 
@@ -1471,6 +1523,15 @@
     const el = e.target.closest('.picker-name');
     if (!el) return;
 
+    if (el.dataset.persona === pickedPersona) return;
+
+    // Picking someone else drops an edit that wasn't applied: ask first.
+    if (personaFieldsChanged()) {
+      const question = personaDisplayName(pickedPersona)
+        + "'s changes are not applied. Drop them?";
+      if (!confirm(question)) return;
+    }
+
     pickedPersona = el.dataset.persona;
 
     for (const nameEl of pickerEl.querySelectorAll('.picker-name')) {
@@ -1484,7 +1545,54 @@
   // provider starts with an empty model box (its default).
   personaProviderSelect.addEventListener('change', () => {
     personaModelInput.value = '';
+    personaApplyNote.textContent = '';
+    updateApplyButton();
     loadModelList(personaProviderSelect.value);
+  });
+
+  personaModelInput.addEventListener('input', () => {
+    personaApplyNote.textContent = '';
+    updateApplyButton();
+  });
+
+  // Apply: send everything on the tab for the picked persona. The model
+  // goes in the body because names like "google/gemini-2.0-flash-001"
+  // contain slashes. The hub's answer becomes the new "unchanged" state.
+  personaApplyBtn.addEventListener('click', () => {
+    // Nothing to apply until the fields hold the picked persona's settings.
+    if (!personaFieldsChanged()) return;
+
+    const name     = pickedPersona;
+    const provider = personaProviderSelect.value;
+    const model    = personaModelInput.value.trim();
+
+    fetch('/persona/' + name + '/settings', {
+      method:  'POST',
+      headers: {'Content-Type': 'application/json'},
+      body:    JSON.stringify({provider: provider, model: model}),
+    })
+      .then(r => r.json().then(answer => ({ok: r.ok, answer: answer})))
+      .then(({ok, answer}) => {
+        if (!ok) {
+          personaApplyNote.textContent = 'Not applied: ' + answer.detail;
+          return;
+        }
+
+        personaSettings[name] = {provider: answer.provider, model: answer.model};
+
+        // Picked someone else while the answer was on its way.
+        if (name !== pickedPersona) return;
+
+        let note = 'Applied: ' + personaDisplayName(name) + ' now uses '
+          + answer.provider + ', ' + (answer.model || 'its default model') + '.';
+        if (answer.in_list === false) {
+          note = note + ' That model is not in ' + answer.provider
+            + "'s saved list: check the spelling.";
+        }
+        personaApplyNote.textContent = note;
+
+        updateApplyButton();
+      });
   });
 
   // ── roster: every known persona, dim unless present in the chat ──

@@ -557,6 +557,32 @@ def save_roster(state: GlobalState) -> None:
     STATE_FILE.write_text(json.dumps(data, indent=2))
 
 
+def save_persona_settings(state: GlobalState, persona_name: str) -> None:
+    """
+    Write one persona's provider and model into state.json, leaving
+    everything else in the file as it was, like save_roster(). Used by the
+    Personas tab's Apply. Session-only changes (a dropped font or voice)
+    stay session-only.
+
+    A persona the file doesn't have yet, or no state file at all, means
+    there is nothing to leave alone, so the whole state is written.
+    """
+    if not STATE_FILE.exists():
+        save(state)
+        return
+
+    data = json.loads(STATE_FILE.read_text())
+
+    if persona_name not in data.get("personas", {}):
+        save(state)
+        return
+
+    persona = state.personas[persona_name]
+    data["personas"][persona_name]["provider"] = persona.provider
+    data["personas"][persona_name]["model"]    = persona.model
+    STATE_FILE.write_text(json.dumps(data, indent=2))
+
+
 # ─── Setups ───────────────────────────────────────────────────────────────────
 
 # A setup is a named copy of the whole system state, in the same format as

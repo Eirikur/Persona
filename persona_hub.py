@@ -42,7 +42,7 @@ from persona_schemas import (
     PRESET_VOICES, PROVIDER_NAMES, QUIET_REPLY, QUIET_REQUESTS,
     REPLY_WAIT, REPLY_WAIT_DEEP, RESEARCH_DEEP_PHRASES, RESEARCH_PRESETS,
     SERVICE_KEY_CHECKS, SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name, load, save,
-    save_roster, save_setup,
+    save_persona_settings, save_roster, save_setup,
 )
 from persona_scripts import SCRIPTS, script_output
 import persona_backstage
@@ -1598,6 +1598,11 @@ class LinkRequest(BaseModel):
     url: str
 
 
+class PersonaSettingsRequest(BaseModel):
+    provider: str
+    model:    str = ""   # "" = the provider's default (stored as None)
+
+
 class PopupAnswer(BaseModel):
     button: str   # the label of the button the owner pressed
 
@@ -1662,6 +1667,55 @@ def get_models(provider: str):
         "provider": provider,
         "default":  DEFAULT_MODELS[provider],
         "models":   models,
+    }
+
+
+@app.post("/persona/{persona_name}/settings")
+def set_persona_settings(persona_name: str, req: PersonaSettingsRequest):
+    """
+    The Personas tab's Apply: set one persona's provider and model, and
+    keep them in state.json. The next reply uses them.
+
+    The model travels in the request body, not the URL, because model
+    names like "google/gemini-2.0-flash-001" contain slashes.
+
+    A model missing from the provider's saved list is still set (the list
+    may be older than the model), but the answer says so: "in_list" is
+    False. It is None when the provider has no saved list.
+    """
+    if persona_name not in state.personas:
+        raise HTTPException(status_code=404, detail="Unknown persona: " + persona_name)
+
+    if req.provider not in DEFAULT_MODELS:
+        raise HTTPException(status_code=404, detail="Unknown provider: " + req.provider)
+
+    model = req.model.strip()
+
+    persona = state.personas[persona_name]
+    persona.provider = req.provider
+    persona.model    = model or None
+    save_persona_settings(state, persona_name)
+
+    shown_model = model or "default model"
+    text = (display_name(persona_name) + " now uses "
+            + PROVIDER_NAMES.get(req.provider, req.provider) + ", " + shown_model)
+    print(text)
+    emit("log", text, error=False)
+
+    # Moving a persona in the room onto a local model server may clash
+    # with another persona's server: same warning as joining the room.
+    if persona_name in state.loaded_personas:
+        warn_local_server_conflict(persona_name)
+
+    models  = load_list(req.provider)
+    in_list = None
+    if models is not None and model:
+        in_list = model in models
+
+    return {
+        "provider": persona.provider,
+        "model":    persona.model,
+        "in_list":  in_list,
     }
 
 
