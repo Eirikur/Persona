@@ -412,6 +412,26 @@
     z-index: 10;
   }
 
+  /* ── persona picker: the Personas tab's own roster ── */
+  /* Same names as the shared roster, but a click only picks whose settings
+     the tab shows. The shared roster is hidden while this tab shows, so a
+     click can only mean one thing. */
+  body.picking #roster { display: none; }
+
+  #persona-picker {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+
+  .picker-name {
+    padding-bottom: 3px;
+    border-bottom: 2px solid transparent;
+  }
+
+  /* The picked persona: underlined in the highlight, like the active tab. */
+  .picker-name.picked { border-bottom-color: var(--accent-sal); }
+
   /* One green pulse on the bubble a roster click scrolled to. */
   .message.sal.found .bubble { animation: voice-pulse 0.9s ease-in-out 1; }
 
@@ -503,10 +523,13 @@
   .trace-type { color: var(--accent-sal); }
   .trace-type.ignored { color: var(--error); }
 
-  #panel-settings {
+  #panel-settings,
+  #panel-personas {
     padding: 22px 24px;
     gap: 18px;
   }
+
+  #persona-model { width: 420px; }
 
   /* ── test panel ── */
   #panel-test {
@@ -583,6 +606,7 @@
     <button class="tab" data-tab="trace">Trace</button>
     <button class="tab" data-tab="logs">Logs</button>
     <button class="tab" data-tab="settings">Settings</button>
+    <button class="tab" data-tab="personas">Personas</button>
     <button class="tab" data-tab="test">Test</button>
   </div>
 
@@ -666,6 +690,32 @@
         <option value="deep">deep (many sources, can take minutes)</option>
         <option value="deepest">deepest (exhaustive, slowest, costs most)</option>
       </select>
+    </div>
+
+  </div>
+
+  <div id="panel-personas" class="panel">
+
+    <!-- Picks whose settings show below. Unlike the shared roster, a click
+         here never brings a persona into the room or sends it out. -->
+    <div id="persona-picker"></div>
+
+    <div class="setting-row">
+      <label for="persona-provider">provider</label>
+      <!-- options copied from the Settings tab's provider list -->
+      <select id="persona-provider"></select>
+    </div>
+
+    <div class="setting-row">
+      <label for="persona-model">model</label>
+      <!-- type to search: the list holds the provider's saved models -->
+      <input id="persona-model" type="text" list="persona-model-list">
+      <datalist id="persona-model-list"></datalist>
+    </div>
+
+    <div class="setting-row">
+      <label></label>
+      <span id="persona-model-note" class="setting-note"></span>
     </div>
 
   </div>
@@ -1030,6 +1080,7 @@
     logs:     document.getElementById('panel-logs'),
     test:     document.getElementById('panel-test'),
     settings: document.getElementById('panel-settings'),
+    personas: document.getElementById('panel-personas'),
   };
 
   // The OS/taskbar window title tracks whichever tab is showing, so the
@@ -1040,6 +1091,7 @@
     logs:     'Persona Logs',
     test:     'Persona Test',
     settings: 'Persona Settings',
+    personas: 'Persona Personas',
   };
 
   // The window size each tab is designed for, as [width, height]. Showing a
@@ -1051,6 +1103,7 @@
     logs:     [1800, 1600],
     test:     [1200, 1600],
     settings: [1200, 1600],
+    personas: [1200, 1600],
   };
   const WIDE_TABS = ['trace', 'logs'];
 
@@ -1074,6 +1127,7 @@
     document.title = TAB_TITLES[name];
     history.replaceState(null, '', '#' + name);
     document.body.classList.toggle('wide', WIDE_TABS.includes(name));
+    document.body.classList.toggle('picking', name === 'personas');
 
     const [width, height] = TAB_WINDOW_SIZES[name];
     window.resizeTo(width, height);
@@ -1091,6 +1145,7 @@
     }
 
     if (name === 'settings') loadSettings();
+    if (name === 'personas') loadPersonasTab();
   }
 
   tabs.forEach(tab => {
@@ -1311,6 +1366,116 @@
       .then(() => loadSettings());
   });
 
+  // ── personas panel: one persona's own settings, picked from its roster ──
+  const pickerEl              = document.getElementById('persona-picker');
+  const personaProviderSelect = document.getElementById('persona-provider');
+  const personaModelInput     = document.getElementById('persona-model');
+  const personaModelList      = document.getElementById('persona-model-list');
+  const personaModelNote      = document.getElementById('persona-model-note');
+
+  // The same providers as the Settings tab, so the list lives in one place.
+  personaProviderSelect.innerHTML = providerSelect.innerHTML;
+
+  // Whose settings the panel shows (a persona key, e.g. "sal"), and every
+  // persona's settings as the hub last reported them.
+  let pickedPersona   = null;
+  let personaSettings = {};
+
+  // Read every persona's settings from the hub and draw the panel. The
+  // first time, the picked persona is the hub's active one.
+  function loadPersonasTab() {
+    fetch('/state')
+      .then(r => r.json())
+      .then(s => {
+        personaSettings = s.persona_settings;
+
+        if (!pickedPersona || !(pickedPersona in personaSettings)) {
+          pickedPersona = s.persona;
+        }
+
+        drawPicker(s.personas, s.loaded_personas);
+        showPickedPersona();
+      });
+  }
+
+  // The picker: every persona, white if in the room and dim if not, like
+  // the shared roster. The picked one is underlined.
+  function drawPicker(allNames, loadedNames) {
+    pickerEl.innerHTML = '';
+
+    for (const name of allNames) {
+      const el = document.createElement('span');
+      el.className = 'roster-name picker-name';
+      if (!loadedNames.includes(name)) el.classList.add('absent');
+      if (name === pickedPersona) el.classList.add('picked');
+      el.textContent = personaDisplayName(name);
+      el.dataset.persona = name;
+      applyPersonaFont(name, el);
+      pickerEl.appendChild(el);
+    }
+  }
+
+  // Fill the fields with the picked persona's settings.
+  function showPickedPersona() {
+    const settings = personaSettings[pickedPersona];
+
+    personaProviderSelect.value = settings.provider;
+    personaModelInput.value     = settings.model || '';
+
+    loadModelList(settings.provider);
+  }
+
+  // Fill the model box's search list with this provider's saved models,
+  // and say in the placeholder which model an empty box means.
+  function loadModelList(provider) {
+    fetch('/models/' + provider)
+      .then(r => r.json())
+      .then(answer => {
+        // The provider was changed again while this list was on its way.
+        if (personaProviderSelect.value !== provider) return;
+
+        personaModelList.innerHTML = '';
+        for (const model of answer.models) {
+          const option = document.createElement('option');
+          option.value = model;
+          personaModelList.appendChild(option);
+        }
+
+        if (answer.default) {
+          personaModelInput.placeholder = 'empty = default, ' + answer.default;
+        } else {
+          personaModelInput.placeholder = 'no default: pick a model';
+        }
+
+        if (answer.models.length > 0) {
+          personaModelNote.textContent = answer.models.length
+            + ' models in the list from the last startup check; type to search';
+        } else {
+          personaModelNote.textContent = 'no saved model list for this provider';
+        }
+      });
+  }
+
+  pickerEl.addEventListener('click', e => {
+    const el = e.target.closest('.picker-name');
+    if (!el) return;
+
+    pickedPersona = el.dataset.persona;
+
+    for (const nameEl of pickerEl.querySelectorAll('.picker-name')) {
+      nameEl.classList.toggle('picked', nameEl === el);
+    }
+
+    showPickedPersona();
+  });
+
+  // A model name only means something to its own provider, so a new
+  // provider starts with an empty model box (its default).
+  personaProviderSelect.addEventListener('change', () => {
+    personaModelInput.value = '';
+    loadModelList(personaProviderSelect.value);
+  });
+
   // ── roster: every known persona, dim unless present in the chat ──
   const rosterEl = document.getElementById('roster');
   const menuEl   = document.getElementById('roster-menu');
@@ -1498,6 +1663,7 @@
         }
       } else if (type === 'roster') {
         loadRoster();
+        if (activeTabName() === 'personas') loadPersonasTab();
       } else if (type === 'conversation') {
         showConversation(data.members);
       } else if (type === 'inference') {
