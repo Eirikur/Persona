@@ -1551,6 +1551,9 @@
   // Fill the model box's search list with this provider's saved models,
   // and say in the placeholder which model an empty box means.
   function loadModelList(provider) {
+    providerModels = [];
+    hideModelMatches();
+
     fetch('/models/' + provider)
       .then(r => r.json())
       .then(answer => {
@@ -1558,7 +1561,7 @@
         if (personaProviderSelect.value !== provider) return;
 
         providerModels = answer.models;
-        hideModelMatches();
+        if (document.activeElement === personaModelInput) showModelMatches('');
 
         if (answer.default) {
           personaModelInput.placeholder = 'empty = default, ' + answer.default;
@@ -1623,8 +1626,13 @@
 
     modelMatchesEl.classList.add('open');
 
-    const currentEl = modelMatchesEl.querySelector('.model-match.current');
-    if (wanted === '' && currentEl) currentEl.scrollIntoView({block: 'center'});
+    // The whole list starts at the model in the box, so Enter keeps it;
+    // failing that, at the persona's current model.
+    if (wanted === '') {
+      let start = matches.indexOf(personaModelInput.value.trim());
+      if (start < 0) start = matches.indexOf(current);
+      if (start >= 0) highlightMatch(start, true);
+    }
   }
 
 
@@ -1653,8 +1661,25 @@
   }
 
 
+  // Scroll the list (only the list, not the page) so line el is in view:
+  // in the middle if centered, else just inside the nearest edge.
+  function scrollListTo(el, centered) {
+    const top    = el.offsetTop;
+    const bottom = top + el.offsetHeight;
+    const shown  = modelMatchesEl.clientHeight;
+
+    if (centered) {
+      modelMatchesEl.scrollTop = top - shown / 2 + el.offsetHeight / 2;
+    } else if (top < modelMatchesEl.scrollTop) {
+      modelMatchesEl.scrollTop = top;
+    } else if (bottom > modelMatchesEl.scrollTop + shown) {
+      modelMatchesEl.scrollTop = bottom - shown;
+    }
+  }
+
+
   // Move the arrow-key highlight to line number index, keeping it in view.
-  function highlightMatch(index) {
+  function highlightMatch(index, centered) {
     if (matchEls.length === 0) return;
 
     if (index < 0) index = 0;
@@ -1663,7 +1688,7 @@
     if (highlightedMatch >= 0) matchEls[highlightedMatch].classList.remove('highlighted');
     highlightedMatch = index;
     matchEls[index].classList.add('highlighted');
-    matchEls[index].scrollIntoView({block: 'nearest'});
+    scrollListTo(matchEls[index], centered);
   }
 
 
@@ -1676,11 +1701,34 @@
   }
 
 
-  // Clicking into the box shows every model; its text is selected, so the
-  // first key typed starts a fresh search.
-  personaModelInput.addEventListener('focus', () => {
+  // Open the box for searching: its text selected, so the first key typed
+  // starts a fresh search, and the whole list showing.
+  function openModelSearch() {
     personaModelInput.select();
     showModelMatches('');
+  }
+
+
+  // A press on the box while the list is closed opens it, whether or not
+  // the box already has focus (after choosing, or Escape, it still does).
+  // The press is taken over, so holding the button, drifting, and
+  // releasing later can't move the cursor or change the selection. With
+  // the list open, presses work as usual, e.g. to place the cursor.
+  personaModelInput.addEventListener('mousedown', e => {
+    if (modelMatchesEl.classList.contains('open')) return;
+
+    e.preventDefault();
+
+    if (document.activeElement === personaModelInput) {
+      openModelSearch();
+    } else {
+      personaModelInput.focus();   // the focus listener below opens it
+    }
+  });
+
+  // Reaching the box with Tab opens it the same way.
+  personaModelInput.addEventListener('focus', () => {
+    if (!modelMatchesEl.classList.contains('open')) openModelSearch();
   });
 
   personaModelInput.addEventListener('blur', () => {
@@ -1697,9 +1745,11 @@
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       highlightMatch(highlightedMatch - 1);
-    } else if (e.key === 'Enter' && isOpen && highlightedMatch >= 0) {
+    } else if (e.key === 'Enter' && isOpen && matchEls.length > 0) {
+      // The highlighted line, or else the first match.
       e.preventDefault();
-      chooseModel(matchEls[highlightedMatch].dataset.model);
+      const chosen = highlightedMatch >= 0 ? highlightedMatch : 0;
+      chooseModel(matchEls[chosen].dataset.model);
     } else if (e.key === 'Escape') {
       hideModelMatches();
     }
