@@ -2289,9 +2289,14 @@ def playback_start():
     return {"ok": True}
 
 
-@app.post("/model/{model}")
+@app.post("/model/{model:path}")
 def set_model(model: str):
-    """Update the model for the active persona."""
+    """
+    Update the model for the active persona (the Settings tab).
+
+    ":path" lets the model name contain slashes, as every OpenRouter name
+    does ("google/gemini-3.5-flash"); without it such a name is a 404.
+    """
     persona = state.personas[state.active_persona]
     persona.model = model
     save(state)
