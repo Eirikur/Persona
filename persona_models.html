@@ -185,10 +185,18 @@
     return provider.new.length + provider.gone.length;
   }
 
+  // The hub's last answer, as text: redraw only when it changes, so folds
+  // and the scroll position survive the window coming forward again.
+  let lastAnswer = '';
+
   function loadModels() {
     fetch('/models/changes')
       .then(r => r.json())
       .then(answer => {
+        const answerText = JSON.stringify(answer);
+        if (answerText === lastAnswer) return;
+        lastAnswer = answerText;
+
         const providers = answer.providers;
 
         providers.sort((a, b) => {
@@ -218,6 +226,11 @@
   changesOnlyEl.addEventListener('change', () => {
     document.body.classList.toggle('changes-only', changesOnlyEl.checked);
   });
+
+  // The hub raises this window when it's already open rather than opening
+  // a new one, so ask again each time it comes forward: after a restart the
+  // hub may have a newer check.
+  window.addEventListener('focus', loadModels);
 
   loadModels();
 </script>

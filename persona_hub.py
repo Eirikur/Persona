@@ -88,7 +88,7 @@ logging.getLogger("uvicorn.access").addFilter(QuietRequests())
 
 from persona_model_lists import (
     MAX_SPOKEN_MODELS, announcement, announcement_lines, gone_models, load_list,
-    looks_like_glitch, new_models, save_list,
+    looks_like_glitch, model_variant, new_models, save_list,
 )
 from persona_prices import changed_prices, load_prices, price_change_text, save_prices
 from persona_log_tailer import looks_like_error, recent_lines, start_tailing
@@ -135,6 +135,17 @@ SHUTDOWN_GRACE  = 2.0   # seconds to wait for a reload's SSE reconnect before re
 #     so it keeps alerting even if RAISE_CHAT_WINDOW quietly stops working
 #     after a future Wayland migration.
 CHAT_WINDOW_TITLE  = "Persona Chat"   # must match <title> in persona_chat.html
+
+# The chat window's title follows its tab (TAB_TITLES in persona_chat.html),
+# so finding the window means trying each of these. Keep the two in step.
+CHAT_WINDOW_TITLES = (
+    "Persona Chat",
+    "Persona Trace",
+    "Persona Logs",
+    "Persona Settings",
+    "Persona Personas",
+    "Persona Test",
+)
 RAISE_CHAT_WINDOW  = True
 NOTIFY_ON_BUBBLE   = True
 
@@ -609,7 +620,7 @@ def chat_window_focused() -> bool:
     if name.startswith(persona_research_window.RESEARCH_WINDOW_PREFIX):
         return True
 
-    return name == CHAT_WINDOW_TITLE or name in side_windows
+    return name in CHAT_WINDOW_TITLES or name in side_windows
 
 
 def raise_chat_window() -> None:
@@ -617,10 +628,18 @@ def raise_chat_window() -> None:
     if not RAISE_CHAT_WINDOW:
         return
 
+    # -F: the title must match exactly, so a terminal whose title merely
+    # mentions Persona is never raised. wmctrl exits 1 when nothing matches.
     try:
-        subprocess.Popen(["wmctrl", "-R", CHAT_WINDOW_TITLE])
+        for title in CHAT_WINDOW_TITLES:
+            result = subprocess.run(["wmctrl", "-F", "-R", title],
+                                    stderr=subprocess.DEVNULL, timeout=2)
+            if result.returncode == 0:
+                return
     except FileNotFoundError:
         print("raise_chat_window: wmctrl not found -- skipping")
+    except subprocess.TimeoutExpired:
+        print("raise_chat_window: wmctrl didn't answer -- skipping")
 
 
 def notify_new_bubble(summary: str, body: str) -> None:
@@ -1052,6 +1071,25 @@ def check_providers() -> None:
         say_summary(" ".join(spoken), "\n\n".join(shown))
 
 
+def closest_new_model(model: str, candidates: list[str]) -> list[str]:
+    """
+    The new model most likely to be a gone one renamed, as a list of one
+    (or empty). A name that extends the old one wins, the shortest if
+    several ("qwen-3.8-27b" -> "qwen-3.8-27b-instruct"); otherwise the most
+    alike, if at least RENAME_LIKENESS alike.
+    """
+    longer = []
+    for candidate in candidates:
+        if candidate.startswith(model):
+            longer.append(candidate)
+
+    if longer:
+        longer.sort(key=len)
+        return [longer[0]]
+
+    return difflib.get_close_matches(model, candidates, n=1, cutoff=RENAME_LIKENESS)
+
+
 def missing_model_alerts(provider: str, name: str, added: list[str], gone: list[str]) -> list[str]:
     """
     For each persona whose model at this provider has gone, a System alert
@@ -1071,7 +1109,14 @@ def missing_model_alerts(provider: str, name: str, added: list[str], gone: list[
         buttons = []
         actions = {}
 
-        closest = difflib.get_close_matches(model, added, n=1, cutoff=RENAME_LIKENESS)
+        # Only the same variant (":batch", ":free" or none), so the fix
+        # never moves a persona onto a batch or free version by accident.
+        candidates = []
+        for new_model in added:
+            if model_variant(new_model) == model_variant(model):
+                candidates.append(new_model)
+
+        closest = closest_new_model(model, candidates)
         if closest:
             message = message + " The closest new one is " + closest[0] + "."
             use = "Use " + closest[0]

@@ -20,8 +20,11 @@ from persona_schemas import MODEL_LIST_DIR
 MAX_SPOKEN_MODELS = 8   # more new models than this: name a few, count the rest
 
 # A fresh list shorter than this share of the kept one is taken for a
-# glitch at the provider, not for that many models leaving at once.
-MIN_LIST_SHARE = 0.5
+# glitch at the provider, not for that many models leaving at once. Only
+# for long kept lists: from a short one (Lemonade's 3 local models), the
+# owner may really delete most.
+MIN_LIST_SHARE      = 0.5
+SHARE_RULE_FROM     = 20   # kept lists at least this long get the share rule
 
 
 # ─── Load & Save ──────────────────────────────────────────────────────────────
@@ -59,15 +62,30 @@ def gone_models(kept: list[str], current: list[str]) -> list[str]:
     return sorted(set(kept) - set(current))
 
 
+def model_variant(model: str) -> str:
+    """
+    The variant part of an OpenRouter-style name, after the last ":"
+    ("batch" for "mistralai/codestral-2508:batch"); "" if there is none.
+    """
+    if ":" not in model:
+        return ""
+
+    return model.rsplit(":", 1)[1]
+
+
 def looks_like_glitch(kept: list[str], current: list[str]) -> bool:
     """
-    True if a provider's fresh list is empty, or much shorter than the kept
-    one (MIN_LIST_SHARE): more likely a hiccup on their side than every
-    model leaving at once. Such a list is not kept, and not reported, so a
-    false "your model is gone!" never teaches the owner to ignore alarms.
+    True if a provider's fresh list is empty, or, for a long kept list
+    (SHARE_RULE_FROM), much shorter than it (MIN_LIST_SHARE): more likely a
+    hiccup on their side than that many models leaving at once. Such a list
+    is not kept, and not reported, so a false "your model is gone!" never
+    teaches the owner to ignore alarms.
     """
     if len(current) == 0:
         return True
+
+    if len(kept) < SHARE_RULE_FROM:
+        return False
 
     return len(current) < len(kept) * MIN_LIST_SHARE
 

@@ -63,6 +63,14 @@ and the step 4 commit. Tests planted changes in the kept OpenRouter list
 (it rewrites itself at the next check) and put House and Major on a
 made-up model, restored afterwards; state.json compared equal.
 
-Known gap: raise_chat_window() finds the window by the title "Persona
-Chat", so it misses the window while another tab shows (its title follows
-the tab). Older than this work.
+Review fixes afterwards:
+
+- Glitch guard: an empty list is always a glitch; the 50% rule only for
+  kept lists of SHARE_RULE_FROM (20) or more, so deleting two of
+  Lemonade's three models is believed.
+- Models page asks the hub again whenever its window comes forward.
+- raise_chat_window() and the launcher know every tab's title (the chat
+  window's title follows its tab), exact matches only (wmctrl -F).
+- Use button: same variant only (":batch" etc.); a name that extends the
+  gone one wins, else difflib at 0.8.
+- The alert fires once, at the check where the model disappears.
