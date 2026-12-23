@@ -245,6 +245,18 @@ if [ -f "$PERSONA_TARGET" ] && ! grep -q "$LED_RING_UNIT_WANT" "$PERSONA_TARGET"
     NEEDS_RELOAD=1
 fi
 
+# Lemonade (AMD's local model server) installs its own user service,
+# lemond.service. If it is on this machine, starting Persona starts it too,
+# for personas on the "lemonade" provider. Wants= only asks: Persona still
+# runs if Lemonade fails.
+LEMONADE_UNIT_WANT="lemond.service"
+if [ -f "$PERSONA_TARGET" ] && systemctl --user cat "$LEMONADE_UNIT_WANT" >/dev/null 2>&1 \
+       && ! grep -q "$LEMONADE_UNIT_WANT" "$PERSONA_TARGET"; then
+    echo "Adding Lemonade to persona.target..."
+    sed -i "s/^Wants=.*/& $LEMONADE_UNIT_WANT/" "$PERSONA_TARGET"
+    NEEDS_RELOAD=1
+fi
+
 if [ "$NEEDS_RELOAD" -eq 1 ]; then
     systemctl --user daemon-reload
 fi

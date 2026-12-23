@@ -68,6 +68,12 @@ if [ -n "$SETUP" ]; then
 fi
 
 # Start Core Services
+# Lemonade, the local model server, if this machine has it. "start", not
+# "restart": a running Lemonade keeps the model it has loaded.
+if systemctl --user cat lemond.service >/dev/null 2>&1; then
+    systemctl --user start lemond.service
+fi
+
 systemctl --user restart persona-llm.service
 systemctl --user restart persona-hub.service
 
