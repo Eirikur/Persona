@@ -33,7 +33,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-from persona_schemas import DEFAULT_MODELS, LEMONADE_URL, PRICE_URLS, PROVIDER_NAMES, RESEARCH_ALLOWED_DEPTHS
+from persona_schemas import DEFAULT_MODELS, LEMONADE_URL, PRICE_URLS, PROVIDER_NAMES, RESEARCH_ALLOWED_DEPTHS, UNSLOTH_URL
 from persona_tools import TOOLS
 from persona_research_files import save_research
 from persona_tool_log import save_calls, save_turn
@@ -59,6 +59,8 @@ PROVIDERS = {
     # llama.cpp, vLLM and others behind one OpenAI-style API. One LLM is
     # loaded at a time, so local personas should share one model.
     "lemonade":   (LEMONADE_URL,                 None,               DEFAULT_MODELS["lemonade"]),
+    # Unsloth Studio, the other local server (see LOCAL_MODEL_SERVERS).
+    "unsloth":    (UNSLOTH_URL,                  "UNSLOTH_API_KEY",  DEFAULT_MODELS["unsloth"]),
     "openai":     (None,                         "OPENAI_API_KEY",   DEFAULT_MODELS["openai"]),
     "cerebras":   ("https://api.cerebras.ai/v1", "CEREBRAS_API_KEY", DEFAULT_MODELS["cerebras"]),
     # Perplexity as a persona's own model is switched off: its old

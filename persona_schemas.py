@@ -107,8 +107,19 @@ PRICE_URLS = {
 # Lemonade, the local model server (lemond.service): its OpenAI-style API.
 LEMONADE_URL = "http://127.0.0.1:13305/api/v1"
 
+# Unsloth Studio, the other local model server: its OpenAI-style API. Needs
+# an API key made in Studio's settings, as UNSLOTH_API_KEY in .env.
+UNSLOTH_URL = "http://127.0.0.1:8888/v1"
+
+# Providers whose model servers run on this machine and share its memory
+# (the CPU, GPU and NPU use one pool). Two of them with models loaded at
+# once can run the machine out of memory, so the hub warns when personas
+# in the room need different ones. A server on another machine doesn't
+# belong here.
+LOCAL_MODEL_SERVERS = ("lemonade", "unsloth")
+
 # Providers that run on this machine: every turn costs nothing.
-FREE_PROVIDERS = ("ollama", "lemonade", "echo")
+FREE_PROVIDERS = ("ollama", "lemonade", "unsloth", "echo")
 
 
 # ─── Default Models ───────────────────────────────────────────────────────────
@@ -119,6 +130,7 @@ FREE_PROVIDERS = ("ollama", "lemonade", "echo")
 DEFAULT_MODELS = {
     "ollama":     "gemma3:12b",
     "lemonade":   "gpt-oss-120b-mxfp-GGUF",
+    "unsloth":    "",   # no default yet: set the persona's model to one Studio has
     "openai":     "gpt-4o-mini",
     "cerebras":   "qwen-3.8-27b",
     # "perplexity": "sonar",   switched off, see PROVIDERS in persona_llm.py
@@ -130,6 +142,7 @@ DEFAULT_MODELS = {
 PROVIDER_NAMES = {
     "ollama":     "Ollama",
     "lemonade":   "Lemonade",
+    "unsloth":    "Unsloth",
     "openai":     "OpenAI",
     "cerebras":   "Cerebras",
     "openrouter": "OpenRouter",

@@ -38,7 +38,7 @@ from pydantic import BaseModel
 
 from persona_schemas import (
     CONVERSATION_TIMEOUT, DATA_DIR, DEFAULT_MODELS, DROPPED_DIR, DROPPED_FONT_DIR,
-    DROPPED_PREFIX, DROPPED_VOICE_DIR, LEMONADE_URL, LOG_PROMPTS, NO_SPEECH_FILE,
+    DROPPED_PREFIX, DROPPED_VOICE_DIR, LEMONADE_URL, LOCAL_MODEL_SERVERS, LOG_PROMPTS, NO_SPEECH_FILE,
     PRESET_VOICES, PROVIDER_NAMES, QUIET_REPLY, QUIET_REQUESTS,
     REPLY_WAIT, REPLY_WAIT_DEEP, RESEARCH_DEEP_PHRASES, RESEARCH_PRESETS,
     SERVICE_KEY_CHECKS, SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name, load, save,
@@ -136,7 +136,7 @@ NOTIFY_ON_BUBBLE   = True
 # Providers that run on this machine rather than over the network -- the chat
 # UI shows local providers in plain text and remote ones in the highlight
 # color, so a glance says whether a reply left the box.
-LOCAL_PROVIDERS = ("ollama", "lemonade", "echo")
+LOCAL_PROVIDERS = ("ollama", "lemonade", "unsloth", "echo")
 
 # What the bubble shows for a provider, where the plain name would confuse.
 # The echo provider is not a service, so its bubble just says "internal"
@@ -857,6 +857,17 @@ def load_local_model() -> None:
     personas use different models only the first is loaded, and the
     others will load (and swap) when they are spoken to.
     """
+    # A room saved with personas on two local servers is warned about once,
+    # when the chat page and speech-out are up to show and say it.
+    wait_until(lambda: len(event_queues) > 0, PROVIDER_CHECK_WAIT)
+    if SPEECH_INSTALLED:
+        wait_until(lambda: answers_http(SPEECH_OUTPUT_URL + "/docs"), PROVIDER_CHECK_WAIT)
+
+    for pname in state.loaded_personas:
+        if local_server_conflict(pname):
+            warn_local_server_conflict(pname)
+            break
+
     models = []
     for persona in state.personas.values():
         if persona.provider == "lemonade" and effective_model(persona) not in models:
@@ -1623,6 +1634,45 @@ def get_state():
 
 
 @app.post("/persona/{persona_name}/load")
+def local_server_conflict(persona_name: str) -> str:
+    """
+    If this persona's model server runs on this machine (LOCAL_MODEL_SERVERS)
+    and another persona in the room uses a different one, a sentence saying
+    so; otherwise "". Both servers would hold a model in the one memory pool
+    the CPU, GPU and NPU share, which can run the machine out of memory.
+    """
+    provider = state.personas[persona_name].provider
+    if provider not in LOCAL_MODEL_SERVERS:
+        return ""
+
+    for other in state.loaded_personas:
+        other_provider = state.personas[other].provider
+
+        if other == persona_name or other_provider not in LOCAL_MODEL_SERVERS:
+            continue
+
+        if other_provider != provider:
+            return (display_name(persona_name) + " needs "
+                    + PROVIDER_NAMES.get(provider, provider) + ", but "
+                    + display_name(other) + " is using "
+                    + PROVIDER_NAMES.get(other_provider, other_provider)
+                    + ". Both run on this machine and share its memory, "
+                    + "so one of them should leave the room.")
+
+    return ""
+
+
+def warn_local_server_conflict(persona_name: str) -> None:
+    """Say local_server_conflict()'s sentence, if there is one: a red Trace line, and System speaking it."""
+    text = local_server_conflict(persona_name)
+    if not text:
+        return
+
+    print("local model servers: " + text)
+    emit("log", "local model servers: " + text, error=True)
+    say_summary(text)
+
+
 def load_persona(persona_name: str):
     """Bring a persona into the chat room, so it hears input and may reply."""
     if persona_name not in state.personas:
@@ -1634,6 +1684,11 @@ def load_persona(persona_name: str):
 
     emit("roster", "", loaded_personas=state.loaded_personas)
     print(f"persona {persona_name} joined the chat")
+
+    # Warning only, for now: the persona still comes in (see
+    # notes/2026-12-22-local-model-servers.md).
+    warn_local_server_conflict(persona_name)
+
     return {"loaded_personas": state.loaded_personas}
 
 
