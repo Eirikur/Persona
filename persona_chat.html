@@ -425,13 +425,20 @@
     align-items: center;
   }
 
+  /* The picker ignores the room: every name looks alike, whether that
+     persona is in the room or not, so only the pick stands out. */
   .picker-name {
     padding-bottom: 3px;
     border-bottom: 2px solid transparent;
+    color: var(--text-info);
   }
 
-  /* The picked persona: underlined in the highlight, like the active tab. */
-  .picker-name.picked { border-bottom-color: var(--accent-sal); }
+  /* The picked persona: white, and underlined in the highlight, like the
+     active tab. */
+  .picker-name.picked {
+    color: var(--roster-here);
+    border-bottom-color: var(--accent-sal);
+  }
 
   /* One green pulse on the bubble a roster click scrolled to. */
   .message.sal.found .bubble { animation: voice-pulse 0.9s ease-in-out 1; }
@@ -1488,7 +1495,7 @@
           pickedPersona = s.persona;
         }
 
-        drawPicker(s.personas, s.loaded_personas);
+        drawPicker(s.personas);
 
         // Coming back to the tab keeps an edit that wasn't applied.
         if (personaFieldsChanged()) {
@@ -1519,15 +1526,14 @@
     personaApplyBtn.disabled = !personaFieldsChanged();
   }
 
-  // The picker: every persona, white if in the room and dim if not, like
-  // the shared roster. The picked one is underlined.
-  function drawPicker(allNames, loadedNames) {
+  // The picker: every persona, alike whether in the room or not (it picks
+  // whose settings show, nothing more). The picked one is white, underlined.
+  function drawPicker(allNames) {
     pickerEl.innerHTML = '';
 
     for (const name of allNames) {
       const el = document.createElement('span');
       el.className = 'roster-name picker-name';
-      if (!loadedNames.includes(name)) el.classList.add('absent');
       if (name === pickedPersona) el.classList.add('picked');
       el.textContent = personaDisplayName(name);
       el.dataset.persona = name;
@@ -1869,7 +1875,7 @@
       .then(r => r.json())
       .then(s => {
         drawRoster(s.personas || [], s.loaded_personas || []);
-        drawPicker(s.personas || [], s.loaded_personas || []);
+        drawPicker(s.personas || []);
         showMuted(s.muted);
         showConversation(s.in_conversation_with);
 
