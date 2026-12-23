@@ -35,9 +35,13 @@ Left alone: `tests/latency_results/*.json` (history).
 
 state.json is shared by every branch. A branch without this change, reading
 the migrated file, still runs: its `display_name("sal")` is "Sal" by the
-ordinary rule. Its chat page shows "sal" in lower case and "sal" (not
-"Salice") on bubbles, and its persona_sal.sh can't find "default". Cosmetic,
-no crash.
+ordinary rule. Its chat page still shows "Sal" in the roster (CSS
+capitalizes), but bubbles say "Sal" instead of "Salice", and its
+persona_sal.sh fails on /persona/default/load. Cosmetic, no crash.
+
+Checked 2026-12-23: only the hub (and modules it imports) loads or saves
+state.json, so no other service needed a restart. tool_log.db and research
+files store display names ("Sal"), so old records read the same.
 
 ## Git plan
 
