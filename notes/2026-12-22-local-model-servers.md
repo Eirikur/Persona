@@ -52,3 +52,30 @@ Branch: `local-models`.
 
 **Approved by the owner 2026-12-22: steps 1–3.** Step 4 waits: live with
 the warning first and see how often the conflict happens.
+
+## Step 1 results (2026-12-22, evening)
+
+- **API key:** `unsloth studio run` prints one ("API Key: sk-u…"); the
+  desktop app never shows it (it logs in with the password). Captured
+  into `.env` as `UNSLOTH_API_KEY` without passing through the chat. The
+  same key works on every Studio server (8888 desktop, 8889 `run`).
+- **Two Studio servers:** the desktop Studio holds 8888; `studio run`
+  then starts a second one on 8889. Persona's `unsloth` provider points
+  at 8888 (the desktop one, model loaded from its UI).
+- **One model store, two layouts:** Lemonade keeps models straight in
+  `~/AImodels/models--…`; Studio with `HF_HOME=~/AImodels` looks in
+  `~/AImodels/hub/models--…`, missed Lemonade's copy and started a 36 GB
+  download. `HF_HUB_CACHE=/home/eh/AImodels` points it at Lemonade's
+  folder. Studio's model list then shows Lemonade's downloads too.
+  (A systemd unit also lacks `HF_HOME` from ~/.bashrc: set it on the unit.)
+- **Qwen4-35B-A3B UD-Q4_K_XL on Studio:** warm first token 0.18 s,
+  ~62 tok/s (90 tok/s on the tool call); correct `set_timer` (20:00,
+  repeat 1440). Stretches the two-sentence rule; once wrote its own plan
+  ("use a popup with a button") into the timer note.
+- **Memory warning, confirmed:** Studio loaded Qwen with its full
+  1,048,576-token context, and the machine went to 90 GB used (34 GB
+  free) for a 37 GB model, the KV cache taking the rest. For Persona a
+  32k context is plenty: pass `-c 32768` (studio run passes llama-server
+  flags through), or set the context in Studio's load settings. This is
+  the conflict the step 3 warning is for.
+- Test server stopped afterwards; memory back to 111 GB free.
