@@ -79,3 +79,11 @@ the warning first and see how often the conflict happens.
   flags through), or set the context in Studio's load settings. This is
   the conflict the step 3 warning is for.
 - Test server stopped afterwards; memory back to 111 GB free.
+- **Ornith-1.5-122B UD-Q4_K_XL on desktop Studio (8888):** 75 GB weights.
+  Reloaded via `POST /v1/load` with `max_seq_length: 32768` (the UI
+  slider doesn't reload by itself; `/v1/unload` wants `model_path`):
+  free memory 29 → 36 GB. Warm first token 0.46 s, ~30 tok/s; tersest
+  replies of the three. Pills timer: the only model to notice 8 pm had
+  passed and set **tomorrow** 20:00 (Qwen and gpt-oss set a time already
+  gone). Tool turn 15 s (400 tokens of reasoning). Ornith and gpt-oss
+  can never be loaded together.
