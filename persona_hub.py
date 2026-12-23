@@ -1629,7 +1629,43 @@ def get_state():
         "model":                persona.model,
         "loaded_personas":      state.loaded_personas,
         "personas":             list(state.personas),
+        "persona_settings":     persona_settings(),
         "fonts":                {name: font_url(p.font) for name, p in state.personas.items() if p.font},
+    }
+
+
+def persona_settings() -> dict:
+    """
+    Each persona's own settings, keyed by persona name, for the Personas
+    tab: for now its provider and model (None means the provider's default).
+    """
+    settings = {}
+
+    for name, persona in state.personas.items():
+        settings[name] = {
+            "provider": persona.provider,
+            "model":    persona.model,
+        }
+
+    return settings
+
+
+@app.get("/models/{provider}")
+def get_models(provider: str):
+    """
+    The models a provider offered at the last startup check (see
+    persona_model_lists.py), sorted, and the model it uses by default.
+    The list is empty if no check has saved one yet.
+    """
+    if provider not in DEFAULT_MODELS:
+        raise HTTPException(status_code=404, detail="Unknown provider: " + provider)
+
+    models = load_list(provider) or []
+
+    return {
+        "provider": provider,
+        "default":  DEFAULT_MODELS[provider],
+        "models":   models,
     }
 
 
