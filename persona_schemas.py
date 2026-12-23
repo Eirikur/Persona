@@ -34,6 +34,7 @@ CONFIG_DIR = Path.home() / ".config" / "persona"
 DATA_DIR   = Path.home() / ".local" / "share" / "persona"
 
 STATE_FILE = CONFIG_DIR / "state.json"
+SAL_KEY_BACKUP = CONFIG_DIR / "state.json.bak-sal-key"   # see rename_sal_key()
 
 # Voice samples and fonts dropped onto a bubble are kept here, named for the
 # persona and the dropped file (e.g. "major-voice_BontempsS3.wav"), so the
@@ -416,11 +417,11 @@ class Persona:
 @dataclass
 class GlobalState:
     """Everything the hub persists: known personas, voices, and inputs."""
-    active_persona: str = "default"
-    loaded_personas: list[str] = field(default_factory=lambda: ["default"])
+    active_persona: str = "sal"
+    loaded_personas: list[str] = field(default_factory=lambda: ["sal"])
 
     personas: dict[str, Persona]      = field(default_factory=lambda: {
-        "default": Persona(name="default", wake_words=["salice", "sal"], tools=["web_search"]),
+        "sal": Persona(name="sal", wake_words=["salice", "sal"], tools=["web_search"]),
 
         # Echo has provider="echo" -- persona_llm.py's echo branch hands the
         # input straight back with no LLM call, for testing dispatch, voice,
@@ -454,19 +455,63 @@ def load() -> GlobalState:
         return GlobalState()
 
     data = json.loads(STATE_FILE.read_text())
+
+    if rename_sal_key(data):
+        SAL_KEY_BACKUP.write_text(STATE_FILE.read_text())
+        STATE_FILE.write_text(json.dumps(data, indent=2))
+        print("state.json: Sal's key renamed from \"default\" to \"sal\" "
+              "(old file kept as " + SAL_KEY_BACKUP.name + ")")
+
     personas = {k: Persona(**v) for k, v in data.get("personas", {}).items()}
 
     # Migrate: persona saved before wake_words was added
-    if "default" in personas and not personas["default"].wake_words:
-        personas["default"].wake_words = ["salice", "sal"]
+    if "sal" in personas and not personas["sal"].wake_words:
+        personas["sal"].wake_words = ["salice", "sal"]
 
     return GlobalState(
-        active_persona  = data.get("active_persona", "default"),
-        loaded_personas = data.get("loaded_personas", ["default"]),
+        active_persona  = data.get("active_persona", "sal"),
+        loaded_personas = data.get("loaded_personas", ["sal"]),
         personas = personas,
         voices   = {k: VoiceProfile(**v) for k, v in data.get("voices", {}).items()},
         inputs   = {k: InputProfile(**v) for k, v in data.get("inputs", {}).items()},
     )
+
+
+def rename_sal_key(data: dict) -> bool:
+    """
+    Migrate a state.json written before 2026-12-23, when Sal's key was
+    "default": rename her to "sal" in the personas table, in her own name
+    field, and in active_persona and loaded_personas. Changes data in place.
+    True if anything was renamed. See notes/2026-12-23-sal-key-rename.md.
+
+    The voice and input profiles named "default" are not Sal and stay.
+    """
+    personas = data.get("personas", {})
+
+    if "default" not in personas or "sal" in personas:
+        return False
+
+    # Rebuilt in the same order, so Sal keeps her place in the roster.
+    renamed = {}
+
+    for key, persona in personas.items():
+        if key == "default":
+            persona["name"] = "sal"
+            renamed["sal"] = persona
+        else:
+            renamed[key] = persona
+
+    data["personas"] = renamed
+
+    if data.get("active_persona") == "default":
+        data["active_persona"] = "sal"
+
+    loaded = data.get("loaded_personas", [])
+    for i in range(len(loaded)):
+        if loaded[i] == "default":
+            loaded[i] = "sal"
+
+    return True
 
 
 def save(state: GlobalState) -> None:

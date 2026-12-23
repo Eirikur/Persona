@@ -474,17 +474,13 @@ def font_url(font_path: str) -> str:
 
 
 def display_name(persona_name: str) -> str:
-    """What the owner calls a persona: "Sal" for the internal key "default",
-    otherwise the key with a capital letter. Matches personaDisplayName() in
-    persona_chat.html."""
-    if persona_name == "default":
-        return "Sal"
-
+    """What the owner calls a persona: its key with a capital letter, e.g.
+    "Sal" for "sal". Matches personaDisplayName() in persona_chat.html."""
     return persona_name.capitalize()
 
 
 def persona_key(shown_name: str) -> str | None:
-    """The internal key for a display name, e.g. "default" for "Sal"; None if no persona has that name."""
+    """The internal key for a display name, e.g. "sal" for "Sal"; None if no persona has that name."""
     for persona_name in state.personas:
         if display_name(persona_name) == shown_name:
             return persona_name

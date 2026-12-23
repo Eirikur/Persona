@@ -852,15 +852,15 @@
     conv.scrollTop = conv.scrollHeight;
   }
 
-  // Persona keys are internal ("default"); this is the one place that
+  // Persona keys are internal ("sal"); this is the one place that
   // maps a key to what the user should actually see.
   function personaDisplayName(name) {
-    return (!name || name === 'default') ? 'Sal' : name;
+    return name ? name : 'sal';
   }
 
   // Bubbles have room for the full name; the roster strip does not.
   function personaBubbleName(name) {
-    return (!name || name === 'default') ? 'Salice' : name;
+    return (!name || name === 'sal') ? 'Salice' : name;
   }
 
   // ── voice drop: drag a .wav from the desktop onto a persona's bubble ──
