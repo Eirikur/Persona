@@ -38,7 +38,7 @@ from pydantic import BaseModel
 
 from persona_schemas import (
     CONVERSATION_TIMEOUT, DATA_DIR, DEFAULT_MODELS, DROPPED_DIR, DROPPED_FONT_DIR,
-    DROPPED_PREFIX, DROPPED_VOICE_DIR, LOG_PROMPTS, NO_SPEECH_FILE,
+    DROPPED_PREFIX, DROPPED_VOICE_DIR, LEMONADE_URL, LOG_PROMPTS, NO_SPEECH_FILE,
     PRESET_VOICES, PROVIDER_NAMES, QUIET_REPLY, QUIET_REQUESTS,
     REPLY_WAIT, REPLY_WAIT_DEEP, RESEARCH_DEEP_PHRASES, RESEARCH_PRESETS,
     SERVICE_KEY_CHECKS, SPEECH_EVENT_TYPES, Persona, VoiceProfile, clean_setup_name, load, save,
@@ -93,6 +93,12 @@ from persona_log_tailer import looks_like_error, recent_lines, start_tailing
 
 PORT              = 8400
 LLM_URL           = "http://127.0.0.1:8401"
+
+# Lemonade takes 20-35 s to load a model into memory, and does it on the
+# first request. At startup the hub asks it to load the local personas'
+# model at once, so that wait isn't on the owner's first question.
+LEMONADE_LOAD_WAIT    = 60    # seconds to wait for Lemonade to answer at all
+LEMONADE_LOAD_TIMEOUT = 300   # seconds a load may take
 SPEECH_OUTPUT_URL = "http://127.0.0.1:8402"
 SPEECH_INPUT_URL  = "http://127.0.0.1:8403"
 
@@ -405,6 +411,7 @@ async def startup_event():
     rearm_wake()
 
     threading.Thread(target=check_providers, daemon=True).start()
+    threading.Thread(target=load_local_model, daemon=True).start()
 
     # Warmup the active persona's LLM to avoid first-turn latency (e.g. Ollama loading)
     try:
@@ -840,6 +847,48 @@ def answers_http(url: str) -> bool:
         return True
     except httpx.HTTPError:
         return False
+
+
+def load_local_model() -> None:
+    """
+    If any persona is on the "lemonade" provider, ask Lemonade to load its
+    model now, in the background, instead of on the owner's first
+    question. Lemonade keeps one LLM loaded at a time, so if the local
+    personas use different models only the first is loaded, and the
+    others will load (and swap) when they are spoken to.
+    """
+    models = []
+    for persona in state.personas.values():
+        if persona.provider == "lemonade" and effective_model(persona) not in models:
+            models.append(effective_model(persona))
+
+    if not models:
+        return
+
+    if len(models) > 1:
+        print("local model: personas use " + str(len(models)) + " Lemonade models; "
+              + "only one stays loaded, so switching between them will reload")
+
+    if not wait_until(lambda: answers_http(LEMONADE_URL + "/health"), LEMONADE_LOAD_WAIT):
+        text = "local model: Lemonade isn't answering, so " + models[0] + " wasn't loaded"
+        print(text)
+        emit("log", text, error=True)
+        return
+
+    started = time.time()
+    try:
+        answer = httpx.post(LEMONADE_URL + "/load", json={"model_name": models[0]},
+                            timeout=LEMONADE_LOAD_TIMEOUT)
+        answer.raise_for_status()
+    except httpx.HTTPError as problem:
+        text = "local model: loading " + models[0] + " failed: " + type(problem).__name__
+        print(text)
+        emit("log", text, error=True)
+        return
+
+    text = "local model: " + models[0] + " loaded (" + str(round(time.time() - started)) + " s)"
+    print(text)
+    emit("log", text)
 
 
 def check_providers() -> None:

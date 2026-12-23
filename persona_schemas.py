@@ -104,6 +104,9 @@ PRICE_URLS = {
     "openrouter": "https://openrouter.ai/api/v1/models",
 }
 
+# Lemonade, the local model server (lemond.service): its OpenAI-style API.
+LEMONADE_URL = "http://127.0.0.1:13305/api/v1"
+
 # Providers that run on this machine: every turn costs nothing.
 FREE_PROVIDERS = ("ollama", "lemonade", "echo")
 
