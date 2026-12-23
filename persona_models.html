@@ -65,11 +65,29 @@
     letter-spacing: normal;
   }
 
-  header label {
+  /* The view switch: two buttons side by side, the chosen one filled. */
+  #view-switch {
     margin-left: auto;
+    display: flex;
+  }
+
+  #view-switch button {
+    padding: 2px 12px;
+    background: transparent;
+    border: 1px solid var(--accent);
     color: var(--text-info);
+    font-family: var(--font-ui);
+    font-size: 14px;
     letter-spacing: normal;
     cursor: pointer;
+  }
+
+  #view-switch button:first-child { border-radius: 6px 0 0 6px; }
+  #view-switch button:last-child  { border-radius: 0 6px 6px 0; border-left: none; }
+
+  #view-switch button.chosen {
+    background: var(--accent);
+    color: var(--bg);
   }
 
   main { padding: 12px 20px 40px; }
@@ -119,6 +137,13 @@
 
   /* "changes only" ticked: unchanged names are hidden. */
   body.changes-only .models .same { display: none; }
+
+  /* ... and providers with nothing new or gone. */
+  body.changes-only details.unchanged { display: none; }
+
+  /* Shown on Changes only, when this check found none. */
+  .no-changes { display: none; }
+  body.changes-only .no-changes { display: block; }
 </style>
 </head>
 <body>
@@ -126,14 +151,18 @@
 <header>
   Persona Models
   <span class="note">changes since the list kept last time</span>
-  <label><input id="changes-only" type="checkbox"> changes only</label>
+  <span id="view-switch">
+    <button id="view-changes" type="button">Changes</button>
+    <button id="view-all" type="button">All models</button>
+  </span>
 </header>
 
 <main id="providers"></main>
 
 <script>
   const providersEl   = document.getElementById('providers');
-  const changesOnlyEl = document.getElementById('changes-only');
+  const viewChangesEl = document.getElementById('view-changes');
+  const viewAllEl     = document.getElementById('view-all');
 
 
   // ── drawing ──
@@ -143,6 +172,7 @@
   function drawProvider(provider) {
     const box = document.createElement('details');
     box.open = provider.new.length > 0 || provider.gone.length > 0;
+    if (!box.open) box.className = 'unchanged';
 
     const summary = document.createElement('summary');
     summary.textContent = provider.name;
@@ -219,13 +249,36 @@
         for (const provider of providers) {
           providersEl.appendChild(drawProvider(provider));
         }
+
+        // A new check's answer starts on Changes if anything changed,
+        // otherwise on All models. The owner's own choice holds until then.
+        let anyChanged = false;
+        for (const provider of providers) {
+          if (changeCount(provider) > 0) anyChanged = true;
+        }
+        if (!anyChanged) {
+          const none = document.createElement('p');
+          none.className = 'empty no-changes';
+          none.textContent = 'No new or gone models at this startup.';
+          providersEl.prepend(none);
+        }
+
+        showView(anyChanged ? 'changes' : 'all');
       });
   }
 
 
-  changesOnlyEl.addEventListener('change', () => {
-    document.body.classList.toggle('changes-only', changesOnlyEl.checked);
-  });
+  // ── the view switch ──
+
+  // 'changes': only new and gone models; 'all': every model.
+  function showView(view) {
+    document.body.classList.toggle('changes-only', view === 'changes');
+    viewChangesEl.classList.toggle('chosen', view === 'changes');
+    viewAllEl.classList.toggle('chosen', view === 'all');
+  }
+
+  viewChangesEl.addEventListener('click', () => showView('changes'));
+  viewAllEl.addEventListener('click', () => showView('all'));
 
   // The hub raises this window when it's already open rather than opening
   // a new one, so ask again each time it comes forward: after a restart the

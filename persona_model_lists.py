@@ -17,7 +17,7 @@ from persona_schemas import MODEL_LIST_DIR
 
 # ─── Configuration ────────────────────────────────────────────────────────────
 
-MAX_SPOKEN_MODELS = 8   # more new models than this: name a few, count the rest
+MAX_SPOKEN_MODELS = 3   # more new models than this: only the count, list in the Models window
 
 # A fresh list shorter than this share of the kept one is taken for a
 # glitch at the provider, not for that many models leaving at once. Only
@@ -94,41 +94,34 @@ def announcement(provider_name: str, models: list[str]) -> str:
     """
     What System says about new models at one provider, e.g.
     "New model Nancy Drew seen at provider Cerebras."
-    Past MAX_SPOKEN_MODELS, the first few are named and the rest counted.
+    Past MAX_SPOKEN_MODELS, only the count: "12 new models at provider
+    OpenRouter." The names are in the Models window then.
     """
     if len(models) == 1:
         return "New model " + models[0] + " seen at provider " + provider_name + "."
 
-    named = models[:MAX_SPOKEN_MODELS]
-    rest  = len(models) - len(named)
+    if len(models) > MAX_SPOKEN_MODELS:
+        return str(len(models)) + " new models at provider " + provider_name + "."
 
-    sentence = "New models " + ", ".join(named) + " seen at provider " + provider_name
-
-    if rest > 0:
-        sentence = sentence + ", and " + str(rest) + " more"
-
-    return sentence + "."
+    return "New models " + ", ".join(models) + " seen at provider " + provider_name + "."
 
 
 def announcement_lines(provider_name: str, models: list[str]) -> str:
     """
     The bubble's version of announcement(): a heading line, then one model
     per line, easier to read than one long sentence. Past
-    MAX_SPOKEN_MODELS, the same first few and a count of the rest.
+    MAX_SPOKEN_MODELS, just the count, as announcement() says it.
     """
+    if len(models) > MAX_SPOKEN_MODELS:
+        return announcement(provider_name, models)
+
     if len(models) == 1:
         heading = "New model at provider " + provider_name + ":"
     else:
         heading = "New models at provider " + provider_name + ":"
 
-    named = models[:MAX_SPOKEN_MODELS]
-    rest  = len(models) - len(named)
-
     lines = [heading]
-    for model in named:
+    for model in models:
         lines.append("• " + model)
-
-    if rest > 0:
-        lines.append("and " + str(rest) + " more")
 
     return "\n".join(lines)

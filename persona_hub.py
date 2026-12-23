@@ -296,6 +296,10 @@ MODELS_PHRASES = (
     "show me the models",
     "open models",
     "open the models",
+    "show persona models",
+    "show the persona models",
+    "open persona models",
+    "open the persona models",
 )
 
 # Phrases that close a side window, matched like DATA_PHRASES. Each list
@@ -316,6 +320,8 @@ BACKSTAGE_CLOSE_PHRASES = (
 MODELS_CLOSE_PHRASES = (
     "close models",
     "close the models",
+    "close persona models",
+    "close the persona models",
 )
 
 MEMORY_CLOSE_PHRASES = (
@@ -1062,8 +1068,8 @@ def check_providers() -> None:
             overflow = True
 
     if overflow:
-        spoken.append("The full list is on screen.")
-        shown.append("The full list is in the Models window (say \"show models\" to bring it back).")
+        spoken.append("See the Persona Models window.")
+        shown.append("See the Persona Models window (say \"show models\" to bring it back).")
         threading.Thread(target=persona_models_window.show_window,
                          args=(CHAT_WINDOW_TITLE,), daemon=True).start()
 
