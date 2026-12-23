@@ -13,7 +13,7 @@ done
 # 'Persona' also closes any terminal whose title mentions the project
 # (Claude Code names its terminal after the session, e.g. "Persona timer
 # design"), which killed Claude Code twice on 2026-12-19.
-PERSONA_WINDOWS='^Persona (Chat|Backstage|Data|Memory)$'
+PERSONA_WINDOWS='^Persona (Chat|Backstage|Data|Memory|Models)$'
 timeout 2 xdotool search --name "$PERSONA_WINDOWS" windowclose 2>/dev/null || true
 pkill -TERM -f 'persona_chat' 2>/dev/null
 sleep 0.5

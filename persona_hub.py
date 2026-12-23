@@ -48,6 +48,7 @@ from persona_scripts import SCRIPTS, script_output
 import persona_backstage
 import persona_data_window
 import persona_memory_window
+import persona_models_window
 import persona_memory
 import persona_popup
 import persona_prompts
@@ -85,8 +86,8 @@ class QuietRequests(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(QuietRequests())
 
 from persona_model_lists import (
-    announcement, announcement_lines, gone_models, load_list, looks_like_glitch,
-    new_models, save_list,
+    MAX_SPOKEN_MODELS, announcement, announcement_lines, gone_models, load_list,
+    looks_like_glitch, new_models, save_list,
 )
 from persona_prices import changed_prices, load_prices, price_change_text, save_prices
 from persona_log_tailer import looks_like_error, recent_lines, start_tailing
@@ -275,6 +276,16 @@ MEMORY_PHRASES = (
     "open mem0",
 )
 
+# Phrases that open (or bring forward) the Models window: every provider's
+# models, with this startup's new and gone ones. Matched like DATA_PHRASES.
+MODELS_PHRASES = (
+    "show models",
+    "show the models",
+    "show me the models",
+    "open models",
+    "open the models",
+)
+
 # Phrases that close a side window, matched like DATA_PHRASES. Each list
 # goes with a window title pattern in close_window_command(). Research
 # windows are one per persona ("Research from Sal"); one phrase closes all.
@@ -288,6 +299,11 @@ BACKSTAGE_CLOSE_PHRASES = (
     "close back stage",
     "close the backstage",
     "close the back stage",
+)
+
+MODELS_CLOSE_PHRASES = (
+    "close models",
+    "close the models",
 )
 
 MEMORY_CLOSE_PHRASES = (
@@ -581,6 +597,7 @@ def chat_window_focused() -> bool:
         persona_data_window.DATA_WINDOW_TITLE,
         persona_backstage.BACKSTAGE_WINDOW_TITLE,
         persona_memory_window.MEMORY_WINDOW_TITLE,
+        persona_models_window.MODELS_WINDOW_TITLE,
     )
 
     # An alert window ("Alert from Sal") counts too, and so does a
@@ -1008,6 +1025,19 @@ def check_providers() -> None:
         print(text)
         emit("log", text, error=False)
 
+    # More new models than System names ("... and 30 more"): the whole list
+    # goes on screen, in the Models window.
+    overflow = False
+    for changes in model_changes.values():
+        if len(changes["new"]) > MAX_SPOKEN_MODELS:
+            overflow = True
+
+    if overflow:
+        spoken.append("The full list is on screen.")
+        shown.append("The full list is in the Models window (say \"show models\" to bring it back).")
+        threading.Thread(target=persona_models_window.show_window,
+                         args=(CHAT_WINDOW_TITLE,), daemon=True).start()
+
     if spoken:
         say_summary(" ".join(spoken), "\n\n".join(shown))
 
@@ -1378,6 +1408,7 @@ def close_window_command(spoken_words: str) -> bool:
         (DATA_CLOSE_PHRASES,      "^" + persona_data_window.DATA_WINDOW_TITLE + "$",   "data"),
         (BACKSTAGE_CLOSE_PHRASES, "^" + persona_backstage.BACKSTAGE_WINDOW_TITLE + "$", "Backstage"),
         (MEMORY_CLOSE_PHRASES,    "^" + persona_memory_window.MEMORY_WINDOW_TITLE + "$", "Memory"),
+        (MODELS_CLOSE_PHRASES,    "^" + persona_models_window.MODELS_WINDOW_TITLE + "$", "Models"),
         (RESEARCH_CLOSE_PHRASES,  "^" + persona_research_window.RESEARCH_WINDOW_PREFIX, "research"),
     )
 
@@ -1532,6 +1563,14 @@ def dispatch(text: str, typed: bool = False, replayed: bool = False) -> tuple[li
             print("memory window: show")
             emit("log", "showing the Memory window")
             threading.Thread(target=persona_memory_window.show_window,
+                             args=(CHAT_WINDOW_TITLE,), daemon=True).start()
+            return [], True
+
+    for phrase in MODELS_PHRASES:
+        if " " + phrase + " " in " " + spoken_words + " ":
+            print("models window: show")
+            emit("log", "showing the Models window")
+            threading.Thread(target=persona_models_window.show_window,
                              args=(CHAT_WINDOW_TITLE,), daemon=True).start()
             return [], True
 

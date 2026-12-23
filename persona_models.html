@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Persona Models</title>
+<style>
+  /* ─── Fonts and Colors (same as persona_memory.html) ──────────────────── */
+
+  @font-face {
+    font-family: 'Lucida Casual';
+    src: url('fonts/lucida-casual.ttf') format('truetype');
+    font-weight: 400; font-style: normal;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:          #1E2B35;
+    --surface:     #2A3C48;
+    --border:      #304454;
+    --text:        #C4CDD5;
+    --text-result: #D0D8DF;
+    --text-muted:  #607080;
+    --text-info:   #8FA0AE;
+    --accent:      #b8956a;
+    --font-ui:     'Lucida Casual', 'Lucida Sans', sans-serif;
+    --font-data:   'DejaVu Sans Mono', monospace;
+    --radius:      10px;
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.6;
+    scrollbar-color: var(--text-muted) var(--bg);   /* thumb, track */
+  }
+
+
+  /* ─── Layout ───────────────────────────────────────────────────────────── */
+
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 16px;
+    padding: 12px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    color: var(--accent);
+    letter-spacing: 0.1em;
+  }
+
+  /* On a line of its own, under the title and the checkbox. */
+  header .note {
+    order: 3;
+    width: 100%;
+    font-size: 12px;
+    color: var(--text-muted);
+    letter-spacing: normal;
+  }
+
+  header label {
+    margin-left: auto;
+    color: var(--text-info);
+    letter-spacing: normal;
+    cursor: pointer;
+  }
+
+  main { padding: 12px 20px 40px; }
+
+  .empty { color: var(--text-muted); }
+
+
+  /* ─── One Provider ─────────────────────────────────────────────────────── */
+
+  details {
+    margin-bottom: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  summary {
+    padding: 10px 16px;
+    cursor: pointer;
+    color: var(--text-result);
+  }
+
+  summary .counts {
+    margin-left: 10px;
+    color: var(--text-info);
+  }
+
+  .models {
+    list-style: none;
+    padding: 4px 16px 12px 32px;
+    font-family: var(--font-data);
+    font-size: 13px;
+    color: var(--text-info);
+  }
+
+  /* New since the list kept last time. */
+  .models .new {
+    color: var(--text-result);
+    font-weight: bold;
+  }
+
+  /* No longer offered: in its old place, struck through. */
+  .models .gone {
+    color: var(--text-muted);
+    text-decoration: line-through;
+  }
+
+  /* "changes only" ticked: unchanged names are hidden. */
+  body.changes-only .models .same { display: none; }
+</style>
+</head>
+<body>
+
+<header>
+  Persona Models
+  <span class="note">changes since the list kept last time</span>
+  <label><input id="changes-only" type="checkbox"> changes only</label>
+</header>
+
+<main id="providers"></main>
+
+<script>
+  const providersEl   = document.getElementById('providers');
+  const changesOnlyEl = document.getElementById('changes-only');
+
+
+  // ── drawing ──
+
+  // One provider: a fold-out box with its counts, then every model in name
+  // order, gone ones in their old places. Unfolded if anything changed.
+  function drawProvider(provider) {
+    const box = document.createElement('details');
+    box.open = provider.new.length > 0 || provider.gone.length > 0;
+
+    const summary = document.createElement('summary');
+    summary.textContent = provider.name;
+
+    const counts = document.createElement('span');
+    counts.className = 'counts';
+    counts.textContent = provider.models.length + ' models: '
+      + provider.new.length + ' new, ' + provider.gone.length + ' gone';
+    summary.appendChild(counts);
+    box.appendChild(summary);
+
+    const names = provider.models.concat(provider.gone);
+    names.sort((a, b) => a.localeCompare(b));
+
+    const list = document.createElement('ul');
+    list.className = 'models';
+
+    for (const name of names) {
+      const line = document.createElement('li');
+      line.textContent = name;
+
+      if (provider.new.includes(name)) {
+        line.className = 'new';
+      } else if (provider.gone.includes(name)) {
+        line.className = 'gone';
+      } else {
+        line.className = 'same';
+      }
+
+      list.appendChild(line);
+    }
+
+    box.appendChild(list);
+    return box;
+  }
+
+
+  // Providers with changes first, then the rest, each group by name.
+  function changeCount(provider) {
+    return provider.new.length + provider.gone.length;
+  }
+
+  function loadModels() {
+    fetch('/models/changes')
+      .then(r => r.json())
+      .then(answer => {
+        const providers = answer.providers;
+
+        providers.sort((a, b) => {
+          const aChanged = changeCount(a) > 0;
+          const bChanged = changeCount(b) > 0;
+          if (aChanged !== bChanged) return aChanged ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        });
+
+        providersEl.innerHTML = '';
+
+        if (providers.length === 0) {
+          const empty = document.createElement('p');
+          empty.className = 'empty';
+          empty.textContent = 'No provider check results yet.';
+          providersEl.appendChild(empty);
+          return;
+        }
+
+        for (const provider of providers) {
+          providersEl.appendChild(drawProvider(provider));
+        }
+      });
+  }
+
+
+  changesOnlyEl.addEventListener('change', () => {
+    document.body.classList.toggle('changes-only', changesOnlyEl.checked);
+  });
+
+  loadModels();
+</script>
+</body>
+</html>
