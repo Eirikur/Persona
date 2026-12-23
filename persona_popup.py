@@ -164,10 +164,22 @@ def log_event(event: str, alert: dict) -> None:
 
 # ─── Sending and Answering ────────────────────────────────────────────────────
 
-def add_alert(persona: str, title: str, message: str, buttons: list[str]) -> dict:
-    """Keep a new open alert from this persona, save it, log it, and return it."""
+def add_alert(persona: str, title: str, message: str, buttons: list[str],
+              actions: dict | None = None) -> dict:
+    """
+    Keep a new open alert from this persona, save it, log it, and return it.
+
+    actions is for alerts the hub itself sends (System's): for each button
+    label, what the hub should do when it is pressed, e.g. {"kind":
+    "set_model", ...}. An alert with actions is not answered by a persona;
+    see do_alert_action() in persona_hub.py. A button with no action (Okay)
+    just closes the alert.
+    """
     if not buttons:
         buttons = DEFAULT_BUTTONS
+
+    if actions is None:
+        actions = {}
 
     now = time.time()
 
@@ -185,6 +197,7 @@ def add_alert(persona: str, title: str, message: str, buttons: list[str]) -> dic
             "answered":  0,
             "missed":    False,
             "announced": now,
+            "actions":   actions,
         }
         alerts.append(alert)
         save()

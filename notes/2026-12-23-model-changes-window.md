@@ -45,8 +45,24 @@ Branch `model-changes`, made from `personas-tab` (the Use button needs its
 3. The Models window and opening it.
 4. The missing-model alert.
 
-## Open (decide when building step 4)
+## Decided while building step 4
 
-- How an alert button reaches the hub rather than a persona: today an
-  alert's answer goes to the persona as if the owner said it.
-- What counts as "looks like a rename" for the Use button.
+- An alert can carry **actions** (persona_popup.add_alert): per button,
+  what the hub does. An answered alert with actions goes to
+  do_alert_action() in the hub, not to a persona. Persona alerts unchanged.
+- "Looks like a rename": difflib.get_close_matches with cutoff
+  RENAME_LIKENESS = 0.8 among the provider's new models.
+- Use button = apply_persona_settings(), the same code as Apply.
+- Open Personas tab = raise the chat window, then the hub's
+  "show_personas" event picks the persona on the Personas tab.
+
+## Where it stopped (2026-12-23)
+
+All four steps built and tested live, commits 07887b8, 2bfc60a, 135a6c6
+and the step 4 commit. Tests planted changes in the kept OpenRouter list
+(it rewrites itself at the next check) and put House and Major on a
+made-up model, restored afterwards; state.json compared equal.
+
+Known gap: raise_chat_window() finds the window by the title "Persona
+Chat", so it misses the window while another tab shows (its title follows
+the tab). Older than this work.

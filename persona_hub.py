@@ -19,6 +19,7 @@ the active habitat (persona group), or a broadcast to all loaded personas.
 
 
 import asyncio
+import difflib
 import json
 import logging
 import os
@@ -849,6 +850,11 @@ def speech_finished() -> None:
 
 PROVIDER_CHECK_WAIT = 120   # seconds to wait for the LLM service, chat page and speech-out
 
+# How alike a new model's name must be to a gone one (0 to 1, difflib's
+# ratio) to be offered as its replacement, as for a rename such as
+# "qwen-3.8-27b" -> "qwen-3.8-27b-instruct".
+RENAME_LIKENESS = 0.8
+
 
 def wait_until(ready, seconds: float) -> bool:
     """Call ready() every two seconds until it returns True, or give up
@@ -1014,6 +1020,10 @@ def check_providers() -> None:
             "gone":   gone,
         }
 
+        missing = missing_model_alerts(provider, name, added, gone)
+        spoken.extend(missing)
+        shown.extend(missing)
+
         text = ("provider " + name + ": OK, " + str(len(models)) + " models, "
                 + str(len(added)) + " new, " + str(len(gone)) + " gone")
         if added:
@@ -1040,6 +1050,43 @@ def check_providers() -> None:
 
     if spoken:
         say_summary(" ".join(spoken), "\n\n".join(shown))
+
+
+def missing_model_alerts(provider: str, name: str, added: list[str], gone: list[str]) -> list[str]:
+    """
+    For each persona whose model at this provider has gone, a System alert
+    with a fix: "Use <closest new model>" (if one looks like a rename),
+    "Open Personas tab", or "Okay". Returns what System should say about
+    them, one sentence per persona.
+    """
+    sentences = []
+
+    for pname, persona in state.personas.items():
+        model = effective_model(persona)
+        if persona.provider != provider or model not in gone:
+            continue
+
+        message = (display_name(pname) + "'s model " + model
+                   + " is gone from " + name + ".")
+        buttons = []
+        actions = {}
+
+        closest = difflib.get_close_matches(model, added, n=1, cutoff=RENAME_LIKENESS)
+        if closest:
+            message = message + " The closest new one is " + closest[0] + "."
+            use = "Use " + closest[0]
+            buttons.append(use)
+            actions[use] = {"kind": "set_model", "persona": pname,
+                            "provider": provider, "model": closest[0]}
+
+        buttons.append("Open Personas tab")
+        actions["Open Personas tab"] = {"kind": "show_personas", "persona": pname}
+        buttons.append("Okay")
+
+        send_alert(display_name(SUMMARY_SPEAKER), "Model gone", message, buttons, actions)
+        sentences.append(display_name(pname) + "'s model is gone from " + name + ".")
+
+    return sentences
 
 
 def check_service_keys() -> None:
@@ -1790,16 +1837,26 @@ def set_persona_settings(persona_name: str, req: PersonaSettingsRequest):
     if req.provider not in DEFAULT_MODELS:
         raise HTTPException(status_code=404, detail="Unknown provider: " + req.provider)
 
-    model = req.model.strip()
+    return apply_persona_settings(persona_name, req.provider, req.model)
+
+
+def apply_persona_settings(persona_name: str, provider: str, model: str) -> dict:
+    """
+    Set one persona's provider and model ("" = the provider's default) and
+    keep them in state.json. Used by the Personas tab's Apply and by the
+    missing-model alert's Use button. Returns the route's answer (see
+    set_persona_settings).
+    """
+    model = model.strip()
 
     persona = state.personas[persona_name]
-    persona.provider = req.provider
+    persona.provider = provider
     persona.model    = model or None
     save_persona_settings(state, persona_name)
 
     shown_model = model or "default model"
     text = (display_name(persona_name) + " now uses "
-            + PROVIDER_NAMES.get(req.provider, req.provider) + ", " + shown_model)
+            + PROVIDER_NAMES.get(provider, provider) + ", " + shown_model)
     print(text)
     emit("log", text, error=False)
 
@@ -1808,7 +1865,7 @@ def set_persona_settings(persona_name: str, req: PersonaSettingsRequest):
     if persona_name in state.loaded_personas:
         warn_local_server_conflict(persona_name)
 
-    models  = load_list(req.provider)
+    models  = load_list(provider)
     in_list = None
     if models is not None and model:
         in_list = model in models
@@ -2029,7 +2086,17 @@ def popup(req: PopupRequest):
     Returns at once, without waiting for the window: the persona's reply
     may be waiting on this call (see persona_popup.py).
     """
-    alert = persona_popup.add_alert(req.persona, req.title, req.message, req.buttons)
+    return send_alert(req.persona, req.title, req.message, req.buttons)
+
+
+def send_alert(persona: str, title: str, message: str, buttons: list[str],
+               actions: dict | None = None) -> dict:
+    """
+    Keep an alert from this persona (its display name, e.g. "Sal"), send a
+    desktop notification, note it in TRACE, and bring its alert window
+    forward. actions: see persona_popup.add_alert(). Returns the alert.
+    """
+    alert = persona_popup.add_alert(persona, title, message, buttons, actions)
 
     persona_popup.notify(alert)
     emit("popup", alert_notice(alert), persona=alert["persona"], error=False)
@@ -2099,9 +2166,40 @@ def popup_answer(alert_id: int, req: PopupAnswer):
     if not persona_popup.open_alerts(alert["persona"]):
         persona_popup.close_window(alert["persona"])
 
-    threading.Thread(target=deliver_alert_answer, args=(alert,), daemon=True).start()
+    # System's alerts carry their own actions; a persona's alert is
+    # answered by the persona.
+    if alert.get("actions"):
+        threading.Thread(target=do_alert_action, args=(alert,), daemon=True).start()
+    else:
+        threading.Thread(target=deliver_alert_answer, args=(alert,), daemon=True).start()
 
     return alert
+
+
+def do_alert_action(alert: dict) -> None:
+    """
+    Carry out what the pressed button of a hub-sent alert stands for (see
+    persona_popup.add_alert()). A button with no action, such as Okay,
+    only closed the alert.
+
+    "set_model": give a persona a provider and model, as Apply would.
+    "show_personas": bring the chat window forward on its Personas tab,
+    with that persona picked.
+    """
+    action = alert["actions"].get(alert["answer"])
+    if action is None:
+        return
+
+    pname = action["persona"]
+    if pname not in state.personas:
+        print("alert " + str(alert["id"]) + ": no persona " + pname)
+        return
+
+    if action["kind"] == "set_model":
+        apply_persona_settings(pname, action["provider"], action["model"])
+    elif action["kind"] == "show_personas":
+        raise_chat_window()
+        emit("show_personas", "", persona=pname)
 
 
 def timer_notice(timer: dict) -> str:
