@@ -84,7 +84,7 @@ class QuietRequests(logging.Filter):
 # uvicorn writes one "access" line per request; this drops the noisy ones.
 logging.getLogger("uvicorn.access").addFilter(QuietRequests())
 
-from persona_model_lists import announcement, load_list, new_models, save_list
+from persona_model_lists import announcement, announcement_lines, load_list, new_models, save_list
 from persona_prices import changed_prices, load_prices, price_change_text, save_prices
 from persona_log_tailer import looks_like_error, recent_lines, start_tailing
 
@@ -805,9 +805,11 @@ def ignored_reason() -> str:
     return "recording began while " + last_speaker + " was speaking, or just after"
 
 
-def say_summary(text: str) -> None:
-    """Speak a script's SAY: line in SUMMARY_SPEAKER's voice, so Sal never reads out reports on herself."""
-    say(SUMMARY_SPEAKER, text)
+def say_summary(text: str, shown: str = "") -> None:
+    """Speak a script's SAY: line in SUMMARY_SPEAKER's voice, so Sal never
+    reads out reports on herself. If shown is given, the bubble shows that
+    instead of text (see say())."""
+    say(SUMMARY_SPEAKER, text, shown)
     speech_finished()
 
 
@@ -934,7 +936,11 @@ def check_providers() -> None:
 
     providers_in_use = set(persona.provider for persona in state.personas.values())
     models_in_use    = set(effective_model(persona) for persona in state.personas.values())
+
+    # What System says, and what its bubble shows: the same, except that
+    # new models are listed one per line on screen.
     spoken = []
+    shown  = []
 
     for answer in answers:
         provider = answer["provider"]
@@ -942,7 +948,9 @@ def check_providers() -> None:
         models   = answer["models"]
         name     = PROVIDER_NAMES.get(provider, provider)
 
-        spoken.extend(check_prices(provider, name, answer.get("prices", {}), models_in_use))
+        price_lines = check_prices(provider, name, answer.get("prices", {}), models_in_use)
+        spoken.extend(price_lines)
+        shown.extend(price_lines)
 
         if status != "ok":
             text    = "provider " + name + ": " + status + " -- " + answer["reason"]
@@ -967,11 +975,12 @@ def check_providers() -> None:
         if added:
             text = text + ": " + ", ".join(added)
             spoken.append(announcement(name, added))
+            shown.append(announcement_lines(name, added))
         print(text)
         emit("log", text, error=False)
 
     if spoken:
-        say_summary(" ".join(spoken))
+        say_summary(" ".join(spoken), "\n\n".join(shown))
 
 
 def check_service_keys() -> None:

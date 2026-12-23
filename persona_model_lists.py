@@ -68,3 +68,27 @@ def announcement(provider_name: str, models: list[str]) -> str:
         sentence = sentence + ", and " + str(rest) + " more"
 
     return sentence + "."
+
+
+def announcement_lines(provider_name: str, models: list[str]) -> str:
+    """
+    The bubble's version of announcement(): a heading line, then one model
+    per line, easier to read than one long sentence. Past
+    MAX_SPOKEN_MODELS, the same first few and a count of the rest.
+    """
+    if len(models) == 1:
+        heading = "New model at provider " + provider_name + ":"
+    else:
+        heading = "New models at provider " + provider_name + ":"
+
+    named = models[:MAX_SPOKEN_MODELS]
+    rest  = len(models) - len(named)
+
+    lines = [heading]
+    for model in named:
+        lines.append("• " + model)
+
+    if rest > 0:
+        lines.append("and " + str(rest) + " more")
+
+    return "\n".join(lines)
