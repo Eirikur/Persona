@@ -529,7 +529,12 @@
     gap: 18px;
   }
 
-  #persona-model { width: 420px; }
+  /* Fills the row up to 420px; narrower at the live window's zoom. */
+  #persona-model {
+    flex: 1;
+    min-width: 0;
+    max-width: 420px;
+  }
 
   /* ── test panel ── */
   #panel-test {
@@ -1449,12 +1454,18 @@
 
         if (answer.models.length > 0) {
           personaModelNote.textContent = answer.models.length
-            + ' models in the list from the last startup check; type to search';
+            + ' models from the last startup check; type to search, clear to see all';
         } else {
           personaModelNote.textContent = 'no saved model list for this provider';
         }
       });
   }
+
+  // A search list only shows models that match what is already in the box,
+  // so typing starts afresh instead of narrowing to the current model.
+  personaModelInput.addEventListener('focus', () => {
+    personaModelInput.select();
+  });
 
   pickerEl.addEventListener('click', e => {
     const el = e.target.closest('.picker-name');
@@ -1503,6 +1514,7 @@
       .then(r => r.json())
       .then(s => {
         drawRoster(s.personas || [], s.loaded_personas || []);
+        drawPicker(s.personas || [], s.loaded_personas || []);
         showMuted(s.muted);
         showConversation(s.in_conversation_with);
 
@@ -1663,7 +1675,6 @@
         }
       } else if (type === 'roster') {
         loadRoster();
-        if (activeTabName() === 'personas') loadPersonasTab();
       } else if (type === 'conversation') {
         showConversation(data.members);
       } else if (type === 'inference') {
