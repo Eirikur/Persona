@@ -529,11 +529,70 @@
     gap: 18px;
   }
 
-  /* Fills the row up to 420px; narrower at the live window's zoom. */
-  #persona-model {
+  /* The model box and its search list. Fills the row up to 420px;
+     narrower at the live window's zoom. */
+  #model-search {
+    position: relative;
     flex: 1;
     min-width: 0;
     max-width: 420px;
+  }
+
+  #persona-model {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* The list hangs under the box, over whatever is below it. */
+  #model-matches {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: 50vh;
+    overflow-y: auto;
+    margin-top: 2px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    z-index: 20;
+    scrollbar-color: var(--text-dim) var(--surface);   /* thumb, track */
+  }
+
+  #model-matches.open { display: block; }
+
+  /* "12 of 466 match": the first line, not a choice. */
+  .match-count {
+    padding: 6px 10px;
+    font-size: 11px;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .model-match {
+    padding: 5px 10px;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    color: var(--text-user);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Under the mouse, or reached with the arrow keys. */
+  .model-match:hover,
+  .model-match.highlighted { background: var(--border); }
+
+  /* The model the persona uses now. */
+  .model-match.current { color: var(--accent-sal); }
+
+  /* The part of the name that matched what was typed. */
+  .model-match mark {
+    background: transparent;
+    color: var(--accent-sal);
+    font-weight: 600;
   }
 
   /* Apply sits under the fields, not pushed to the right like other
@@ -721,9 +780,13 @@
 
     <div class="setting-row">
       <label for="persona-model">model</label>
-      <!-- type to search: the list holds the provider's saved models -->
-      <input id="persona-model" type="text" list="persona-model-list">
-      <datalist id="persona-model-list"></datalist>
+      <!-- Our own search list (not a datalist, which the browser draws
+           small and unstyled): click the box for every model, type to
+           narrow it down. -->
+      <div id="model-search">
+        <input id="persona-model" type="text" autocomplete="off" spellcheck="false">
+        <div id="model-matches"></div>
+      </div>
     </div>
 
     <div class="setting-row">
@@ -1392,7 +1455,7 @@
   const pickerEl              = document.getElementById('persona-picker');
   const personaProviderSelect = document.getElementById('persona-provider');
   const personaModelInput     = document.getElementById('persona-model');
-  const personaModelList      = document.getElementById('persona-model-list');
+  const modelMatchesEl        = document.getElementById('model-matches');
   const personaModelNote      = document.getElementById('persona-model-note');
   const personaApplyBtn       = document.getElementById('persona-apply');
   const personaApplyNote      = document.getElementById('persona-apply-note');
@@ -1404,6 +1467,9 @@
   // persona's settings as the hub last reported them.
   let pickedPersona   = null;
   let personaSettings = {};
+
+  // The provider's saved model list, for the search list under the model box.
+  let providerModels = [];
 
   // Whose settings the fields were last filled with. Until they are filled
   // for the picked persona, whatever they hold is not an edit.
@@ -1491,12 +1557,8 @@
         // The provider was changed again while this list was on its way.
         if (personaProviderSelect.value !== provider) return;
 
-        personaModelList.innerHTML = '';
-        for (const model of answer.models) {
-          const option = document.createElement('option');
-          option.value = model;
-          personaModelList.appendChild(option);
-        }
+        providerModels = answer.models;
+        hideModelMatches();
 
         if (answer.default) {
           personaModelInput.placeholder = 'empty = default, ' + answer.default;
@@ -1506,17 +1568,150 @@
 
         if (answer.models.length > 0) {
           personaModelNote.textContent = answer.models.length
-            + ' models from the last startup check; type to search, clear to see all';
+            + ' models from the last startup check: click the box to see them, type to search';
         } else {
           personaModelNote.textContent = 'no saved model list for this provider';
         }
       });
   }
 
-  // A search list only shows models that match what is already in the box,
-  // so typing starts afresh instead of narrowing to the current model.
+  // ── model search list: our own, drawn under the model box ──
+
+  // Which line the arrow keys are on (-1 = none), and the lines shown.
+  let highlightedMatch = -1;
+  let matchEls         = [];
+
+
+  // Show the models whose names contain filterText (any case), with the
+  // matching part marked. An empty filterText shows them all, with the
+  // persona's current model scrolled into view.
+  function showModelMatches(filterText) {
+    const wanted  = filterText.trim().toLowerCase();
+    const current = (personaSettings[pickedPersona] || {}).model;
+
+    modelMatchesEl.innerHTML = '';
+    matchEls         = [];
+    highlightedMatch = -1;
+
+    if (providerModels.length === 0) {
+      hideModelMatches();
+      return;
+    }
+
+    const matches = providerModels.filter(m => m.toLowerCase().includes(wanted));
+
+    const count = document.createElement('div');
+    count.className = 'match-count';
+    if (wanted === '') {
+      count.textContent = 'all ' + providerModels.length + ' models';
+    } else {
+      count.textContent = matches.length + ' of ' + providerModels.length + ' match';
+    }
+    modelMatchesEl.appendChild(count);
+
+    for (const model of matches) {
+      const el = document.createElement('div');
+      el.className = 'model-match';
+      el.dataset.model = model;
+      if (model === current) el.classList.add('current');
+
+      addMarkedName(el, model, wanted);
+
+      modelMatchesEl.appendChild(el);
+      matchEls.push(el);
+    }
+
+    modelMatchesEl.classList.add('open');
+
+    const currentEl = modelMatchesEl.querySelector('.model-match.current');
+    if (wanted === '' && currentEl) currentEl.scrollIntoView({block: 'center'});
+  }
+
+
+  // Put a model's name into el as text, with the part matching wanted in
+  // a <mark>. Built from text nodes, so a name can never act as HTML.
+  function addMarkedName(el, model, wanted) {
+    const at = wanted === '' ? -1 : model.toLowerCase().indexOf(wanted);
+
+    if (at < 0) {
+      el.textContent = model;
+      return;
+    }
+
+    const mark = document.createElement('mark');
+    mark.textContent = model.slice(at, at + wanted.length);
+
+    el.appendChild(document.createTextNode(model.slice(0, at)));
+    el.appendChild(mark);
+    el.appendChild(document.createTextNode(model.slice(at + wanted.length)));
+  }
+
+
+  function hideModelMatches() {
+    modelMatchesEl.classList.remove('open');
+    highlightedMatch = -1;
+  }
+
+
+  // Move the arrow-key highlight to line number index, keeping it in view.
+  function highlightMatch(index) {
+    if (matchEls.length === 0) return;
+
+    if (index < 0) index = 0;
+    if (index > matchEls.length - 1) index = matchEls.length - 1;
+
+    if (highlightedMatch >= 0) matchEls[highlightedMatch].classList.remove('highlighted');
+    highlightedMatch = index;
+    matchEls[index].classList.add('highlighted');
+    matchEls[index].scrollIntoView({block: 'nearest'});
+  }
+
+
+  // Put the chosen model in the box and close the list.
+  function chooseModel(model) {
+    personaModelInput.value = model;
+    hideModelMatches();
+    personaApplyNote.textContent = '';
+    updateApplyButton();
+  }
+
+
+  // Clicking into the box shows every model; its text is selected, so the
+  // first key typed starts a fresh search.
   personaModelInput.addEventListener('focus', () => {
     personaModelInput.select();
+    showModelMatches('');
+  });
+
+  personaModelInput.addEventListener('blur', () => {
+    hideModelMatches();
+  });
+
+  personaModelInput.addEventListener('keydown', e => {
+    const isOpen = modelMatchesEl.classList.contains('open');
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isOpen) showModelMatches(personaModelInput.value);
+      highlightMatch(highlightedMatch + 1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      highlightMatch(highlightedMatch - 1);
+    } else if (e.key === 'Enter' && isOpen && highlightedMatch >= 0) {
+      e.preventDefault();
+      chooseModel(matchEls[highlightedMatch].dataset.model);
+    } else if (e.key === 'Escape') {
+      hideModelMatches();
+    }
+  });
+
+  // mousedown, not click: keeps the box focused (no blur closing the list
+  // first), and lets the list's scrollbar be dragged.
+  modelMatchesEl.addEventListener('mousedown', e => {
+    e.preventDefault();
+
+    const el = e.target.closest('.model-match');
+    if (el) chooseModel(el.dataset.model);
   });
 
   pickerEl.addEventListener('click', e => {
@@ -1553,6 +1748,7 @@
   personaModelInput.addEventListener('input', () => {
     personaApplyNote.textContent = '';
     updateApplyButton();
+    showModelMatches(personaModelInput.value);
   });
 
   // Apply: send everything on the tab for the picked persona. The model
