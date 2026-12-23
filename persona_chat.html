@@ -605,6 +605,44 @@
 
   /* Apply sits under the fields, not pushed to the right like other
      .test-btn buttons. Dim until something on the tab has changed. */
+  /* The unapplied-changes box: centered over the page, the page dimmed. */
+  #unapplied-box {
+    margin: auto;
+    padding: 16px 20px;
+    max-width: 90vw;
+    background: var(--surface);
+    border: 1px solid var(--accent-sal);
+    border-radius: 8px;
+    color: var(--text-sal);
+    font-family: var(--font-ui);
+    font-size: 13px;
+  }
+
+  #unapplied-box::backdrop { background: rgba(0, 0, 0, 0.5); }
+
+  .box-buttons {
+    display: flex;
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .box-btn {
+    padding: 3px 12px;
+    background: transparent;
+    border: 1px solid var(--accent-sal);
+    border-radius: 4px;
+    color: var(--text-sal);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  /* The suggested answer: filled in. */
+  .box-btn.chosen {
+    background: var(--accent-sal);
+    color: var(--bg);
+  }
+
   #persona-apply { margin-left: 0; }
   #persona-apply:disabled {
     opacity: 0.4;
@@ -808,6 +846,18 @@
       <button id="persona-apply" class="test-btn" disabled>Apply</button>
       <span id="persona-apply-note" class="setting-note"></span>
     </div>
+
+    <!-- Asked when another persona is picked while an edit isn't applied.
+         Each button says what it does (the browser's confirm() could only
+         say OK or Cancel). Escape means Stay. -->
+    <dialog id="unapplied-box">
+      <p id="unapplied-question"></p>
+      <div class="box-buttons">
+        <button id="unapplied-apply" class="box-btn chosen">Apply and switch</button>
+        <button id="unapplied-drop" class="box-btn">Drop changes</button>
+        <button id="unapplied-stay" class="box-btn">Stay</button>
+      </div>
+    </dialog>
 
   </div>
 
@@ -1777,20 +1827,62 @@
 
     if (el.dataset.persona === pickedPersona) return;
 
-    // Picking someone else drops an edit that wasn't applied: ask first.
+    // Picking someone else would drop an edit that wasn't applied: ask first.
     if (personaFieldsChanged()) {
-      const question = personaDisplayName(pickedPersona)
-        + "'s changes are not applied. Drop them?";
-      if (!confirm(question)) return;
+      askAboutUnapplied(el.dataset.persona);
+      return;
     }
 
-    pickedPersona = el.dataset.persona;
+    pickPersona(el.dataset.persona);
+  });
+
+
+  // Show this persona's settings, and underline it in the picker.
+  function pickPersona(name) {
+    pickedPersona = name;
 
     for (const nameEl of pickerEl.querySelectorAll('.picker-name')) {
-      nameEl.classList.toggle('picked', nameEl === el);
+      nameEl.classList.toggle('picked', nameEl.dataset.persona === name);
     }
 
     showPickedPersona();
+  }
+
+
+  // ── the unapplied-changes box ──
+  const unappliedBox      = document.getElementById('unapplied-box');
+  const unappliedQuestion = document.getElementById('unapplied-question');
+  let   unappliedNext     = null;   // the persona the owner clicked
+
+  // Ask what to do with the picked persona's edit before showing nextName.
+  function askAboutUnapplied(nextName) {
+    unappliedNext = nextName;
+    unappliedQuestion.textContent = personaDisplayName(pickedPersona)
+      + "'s changes are not applied.";
+    unappliedBox.showModal();
+  }
+
+  document.getElementById('unapplied-apply').addEventListener('click', () => {
+    unappliedBox.close();
+    applyPersonaFields().then(applied => {
+      // Not applied (the note says why): stay, so nothing is lost.
+      if (!applied) return;
+
+      // Keep "Applied: ..." showing after the switch, so it's clear it worked.
+      const note = personaApplyNote.textContent;
+      pickPersona(unappliedNext);
+      personaApplyNote.textContent = note;
+    });
+  });
+
+  document.getElementById('unapplied-drop').addEventListener('click', () => {
+    unappliedBox.close();
+    pickPersona(unappliedNext);
+  });
+
+  // Stay, and Escape (which closes a dialog by itself): nothing changes.
+  document.getElementById('unapplied-stay').addEventListener('click', () => {
+    unappliedBox.close();
   });
 
   // A model name only means something to its own provider, so a new
@@ -1812,14 +1904,21 @@
   // goes in the body because names like "google/gemini-2.0-flash-001"
   // contain slashes. The hub's answer becomes the new "unchanged" state.
   personaApplyBtn.addEventListener('click', () => {
+    applyPersonaFields();
+  });
+
+
+  // Send the fields to the hub for the picked persona. The answer is a
+  // promise of true if they were applied, false if not (or nothing to do).
+  function applyPersonaFields() {
     // Nothing to apply until the fields hold the picked persona's settings.
-    if (!personaFieldsChanged()) return;
+    if (!personaFieldsChanged()) return Promise.resolve(false);
 
     const name     = pickedPersona;
     const provider = personaProviderSelect.value;
     const model    = personaModelInput.value.trim();
 
-    fetch('/persona/' + name + '/settings', {
+    return fetch('/persona/' + name + '/settings', {
       method:  'POST',
       headers: {'Content-Type': 'application/json'},
       body:    JSON.stringify({provider: provider, model: model}),
@@ -1828,13 +1927,13 @@
       .then(({ok, answer}) => {
         if (!ok) {
           personaApplyNote.textContent = 'Not applied: ' + answer.detail;
-          return;
+          return false;
         }
 
         personaSettings[name] = {provider: answer.provider, model: answer.model};
 
         // Picked someone else while the answer was on its way.
-        if (name !== pickedPersona) return;
+        if (name !== pickedPersona) return true;
 
         let note = 'Applied: ' + personaDisplayName(name) + ' now uses '
           + answer.provider + ', ' + (answer.model || 'its default model') + '.';
@@ -1845,8 +1944,9 @@
         personaApplyNote.textContent = note;
 
         updateApplyButton();
+        return true;
       });
-  });
+  }
 
   // ── roster: every known persona, dim unless present in the chat ──
   const rosterEl = document.getElementById('roster');
