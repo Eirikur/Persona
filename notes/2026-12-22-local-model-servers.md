@@ -101,3 +101,12 @@ the warning first and see how often the conflict happens.
 All four made a correct daily pills timer. Felt speed is set by reasoning
 length more than tok/s. Lemonade holds one model at a time and swaps on
 request (Hal's next reply reloads gpt-oss).
+
+## Hal on Qwen 4 (2026-12-22, evening)
+
+Hal's model set to `Qwen4-35B-A3B-GGUF` (provider still lemonade; state.json
+edited with the hub stopped). Owner is trying him in conversation. To go
+back: clear Hal's model (Lemonade default is gpt-oss).
+
+**Wish, not designed:** a UI for choosing providers and models. The owner
+notes the OpenRouter and Lemonade lists are long; design it another night.
