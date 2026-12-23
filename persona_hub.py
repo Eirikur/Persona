@@ -84,7 +84,10 @@ class QuietRequests(logging.Filter):
 # uvicorn writes one "access" line per request; this drops the noisy ones.
 logging.getLogger("uvicorn.access").addFilter(QuietRequests())
 
-from persona_model_lists import announcement, announcement_lines, load_list, new_models, save_list
+from persona_model_lists import (
+    announcement, announcement_lines, gone_models, load_list, looks_like_glitch,
+    new_models, save_list,
+)
 from persona_prices import changed_prices, load_prices, price_change_text, save_prices
 from persona_log_tailer import looks_like_error, recent_lines, start_tailing
 
@@ -328,6 +331,11 @@ state.loaded_personas = room
 state.active_persona  = room[0]
 
 speaking       = False   # True from the moment a reply goes out until its audio ends
+
+# What this startup's provider check found, for the Persona Models window:
+# per provider key, {"name", "models" (fresh list), "new", "gone"}. Gone
+# models are known only here, until the next restart; nothing saves them.
+model_changes = {}
 
 # Several replies can be on their way to speech output at once (speech
 # output plays them one after another). `speaking` stays True until the
@@ -962,6 +970,15 @@ def check_providers() -> None:
             continue
 
         kept = load_list(provider)
+
+        # A list much shorter than last time is kept out, not believed.
+        if kept is not None and looks_like_glitch(kept, models):
+            text = ("provider " + name + ": answered with only " + str(len(models))
+                    + " models (had " + str(len(kept)) + "), so the old list is kept")
+            print(text)
+            emit("log", text, error=provider in providers_in_use)
+            continue
+
         save_list(provider, models)
 
         if kept is None:
@@ -971,9 +988,21 @@ def check_providers() -> None:
             continue
 
         added = new_models(kept, models)
-        text  = "provider " + name + ": OK, " + str(len(models)) + " models, " + str(len(added)) + " new"
+        gone  = gone_models(kept, models)
+
+        model_changes[provider] = {
+            "name":   name,
+            "models": models,
+            "new":    added,
+            "gone":   gone,
+        }
+
+        text = ("provider " + name + ": OK, " + str(len(models)) + " models, "
+                + str(len(added)) + " new, " + str(len(gone)) + " gone")
         if added:
-            text = text + ": " + ", ".join(added)
+            text = text + "; new: " + ", ".join(added)
+        if gone:
+            text = text + "; gone: " + ", ".join(gone)
             spoken.append(announcement(name, added))
             shown.append(announcement_lines(name, added))
         print(text)
@@ -1658,6 +1687,30 @@ def persona_settings() -> dict:
         }
 
     return settings
+
+
+# Before /models/{provider}: routes are tried in order, and that one would
+# take "changes" for a provider name.
+@app.get("/models/changes")
+def get_model_changes():
+    """
+    What this startup's provider check found, for the Persona Models
+    window: per provider, its name, fresh model list, and which models are
+    new and which have gone since the list kept last time. Providers seen
+    for the first time, or whose check failed, aren't included.
+    """
+    providers = []
+
+    for provider, changes in model_changes.items():
+        providers.append({
+            "provider": provider,
+            "name":     changes["name"],
+            "models":   changes["models"],
+            "new":      changes["new"],
+            "gone":     changes["gone"],
+        })
+
+    return {"providers": providers}
 
 
 @app.get("/models/{provider}")

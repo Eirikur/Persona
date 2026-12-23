@@ -19,6 +19,10 @@ from persona_schemas import MODEL_LIST_DIR
 
 MAX_SPOKEN_MODELS = 8   # more new models than this: name a few, count the rest
 
+# A fresh list shorter than this share of the kept one is taken for a
+# glitch at the provider, not for that many models leaving at once.
+MIN_LIST_SHARE = 0.5
+
 
 # ─── Load & Save ──────────────────────────────────────────────────────────────
 
@@ -48,6 +52,24 @@ def save_list(provider: str, models: list[str]) -> None:
 def new_models(kept: list[str], current: list[str]) -> list[str]:
     """Models in the current list that the kept list doesn't have, sorted."""
     return sorted(set(current) - set(kept))
+
+
+def gone_models(kept: list[str], current: list[str]) -> list[str]:
+    """Models in the kept list that the current list no longer has, sorted."""
+    return sorted(set(kept) - set(current))
+
+
+def looks_like_glitch(kept: list[str], current: list[str]) -> bool:
+    """
+    True if a provider's fresh list is empty, or much shorter than the kept
+    one (MIN_LIST_SHARE): more likely a hiccup on their side than every
+    model leaving at once. Such a list is not kept, and not reported, so a
+    false "your model is gone!" never teaches the owner to ignore alarms.
+    """
+    if len(current) == 0:
+        return True
+
+    return len(current) < len(kept) * MIN_LIST_SHARE
 
 
 def announcement(provider_name: str, models: list[str]) -> str:
