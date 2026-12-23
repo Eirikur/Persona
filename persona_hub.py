@@ -1868,7 +1868,32 @@ def deliver_timer(timer: dict) -> None:
     speaker = "⏰ " + timer["persona"] + "'s timer " + str(timer["id"])
     message = persona_timers.fired_message(timer)
 
-    deliver_to_persona(pname, timer["note"], message, speaker=speaker, timer_turn=True)
+    reply = deliver_to_persona(pname, timer["note"], message, speaker=speaker, timer_turn=True)
+
+    # The persona's model couldn't answer (its server down, a key refused):
+    # reply_failed() has said so, but the reminder itself must still reach
+    # the owner, so the hub shows the note as an alert without a model.
+    if reply is None:
+        timer_failed_alert(timer)
+
+
+def timer_failed_alert(timer: dict) -> None:
+    """
+    Show a fired timer's note as an alert from its persona, written by the
+    hub with fixed words, for when the persona's model couldn't answer.
+    Like any open alert it is announced again every 5 minutes until the
+    owner answers it (see persona_popup.py).
+    """
+    message = (timer["note"] + "\n\n(" + timer["persona"] + "'s model couldn't answer, "
+               + "so this is the reminder exactly as it was set: timer "
+               + str(timer["id"]) + ".)")
+
+    alert = persona_popup.add_alert(timer["persona"], "⏰ Reminder", message, ["Okay"])
+    print("timer " + str(timer["id"]) + ": the persona couldn't answer; shown as alert " + str(alert["id"]))
+
+    persona_popup.notify(alert)
+    emit("popup", alert_notice(alert), persona=alert["persona"], error=False)
+    persona_popup.show_window(alert["persona"], CHAT_WINDOW_TITLE)
 
 
 @app.post("/timers")
@@ -2309,7 +2334,8 @@ def reply_as(pname: str, text: str, timer_turn: bool = False) -> str:
     One persona's whole reply to one input: replay of its earlier
     exchanges, mem0 memories, what it overheard and the time in its
     prompt; the model call; then remembering, overhearing, saving to mem0
-    and speaking. Returns the reply text ("" if the model said nothing).
+    and speaking. Returns the reply text ("" if the model said nothing),
+    or None if the model call failed (see reply_failed()).
     Who replies is decided before this, by dispatch() or by a delivery
     straight to one persona.
 
@@ -2363,7 +2389,7 @@ def reply_as(pname: str, text: str, timer_turn: bool = False) -> str:
         response = llm(persona, system_prompt, messages, depth)
     except httpx.HTTPError as problem:
         reply_failed(pname, text, problem)
-        return ""
+        return None
 
     llm_duration = time.time() - llm_start
 
@@ -2460,7 +2486,7 @@ def failure_lines(problem: httpx.HTTPError) -> tuple[str, str]:
     return provider + " didn't answer", full
 
 
-def deliver_to_persona(pname: str, shown: str, text: str, speaker: str = "you", timer_turn: bool = False) -> None:
+def deliver_to_persona(pname: str, shown: str, text: str, speaker: str = "you", timer_turn: bool = False) -> str | None:
     """
     Input for one persona only, from the hub rather than the owner's
     speech or typing: no wake words, named mode or mute. Used for the
@@ -2498,6 +2524,7 @@ def deliver_to_persona(pname: str, shown: str, text: str, speaker: str = "you", 
             start_conversation(pname)
 
     speech_finished()
+    return reply
 
 
 def deliver_alert_answer(alert: dict) -> None:
