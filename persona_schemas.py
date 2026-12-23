@@ -135,7 +135,7 @@ DEFAULT_MODELS = {
     "openai":     "gpt-4o-mini",
     "cerebras":   "qwen-3.8-27b",
     # "perplexity": "sonar",   switched off, see PROVIDERS in persona_llm.py
-    "openrouter": "google/gemini-2.0-flash-001",
+    "openrouter": "google/gemma-4-31b-it",   # was gemini-2.0-flash-001, retired by 2026-12-23
     "echo":       "just an echo",
 }
 
