@@ -83,7 +83,21 @@ the warning first and see how often the conflict happens.
   Reloaded via `POST /v1/load` with `max_seq_length: 32768` (the UI
   slider doesn't reload by itself; `/v1/unload` wants `model_path`):
   free memory 29 → 36 GB. Warm first token 0.46 s, ~30 tok/s; tersest
-  replies of the three. Pills timer: the only model to notice 8 pm had
-  passed and set **tomorrow** 20:00 (Qwen and gpt-oss set a time already
-  gone). Tool turn 15 s (400 tokens of reasoning). Ornith and gpt-oss
+  replies of the three. Pills timer: set tomorrow 20:00 because the test
+  ran after 8 pm (the test uses the real clock; Qwen and gpt-oss ran
+  before 8 pm, so "today" was right for them). Tool turn 15 s (400
+  tokens of reasoning). Ornith and gpt-oss
   can never be loaded together.
+
+## Speed comparison on Lemonade (2026-12-22, 8:25 pm)
+
+| Model                  | Load+1st | Warm 1st tok | tok/s | Notes                        |
+|------------------------|----------|--------------|-------|------------------------------|
+| Qwen4-35B-A3B          | 17 s     | 0.19 s       | ~72   | fastest replies (1-3 s); writes stage directions into timer notes |
+| gpt-oss-120b (earlier) | 34 s     | 0.26 s       | ~55   | Hal's model, kept the rule   |
+| Gemma-4-26B-A4B        | 7 s      | 0.22 s       | ~51   | reasons 300-480 tokens before every reply: 6-8 s per answer |
+| Ornith-1.5-122B Studio | -        | 0.46 s       | ~30   | tersest                      |
+
+All four made a correct daily pills timer. Felt speed is set by reasoning
+length more than tok/s. Lemonade holds one model at a time and swaps on
+request (Hal's next reply reloads gpt-oss).
