@@ -33,6 +33,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import usb.core
+
 from xvf_host import find
 
 
@@ -131,13 +133,21 @@ def run_phase(mic, name: str, what: str) -> list:
     input("Press Enter to start (" + str(SECONDS_PER_PHASE) + " s), then begin. ")
 
     readings = []
+    failed   = 0
     end = time.time() + SECONDS_PER_PHASE
 
+    # Now and then a read fails, most likely because the LED ring service
+    # spoke to the mic at the same moment. Skip it and count it.
     while time.time() < end:
-        readings.append(one_reading(mic))
+        try:
+            readings.append(one_reading(mic))
+        except usb.core.USBError:
+            failed += 1
         time.sleep(1 / READINGS_PER_SEC)
 
     print("   " + summary(readings))
+    if failed:
+        print("   (" + str(failed) + " readings failed and were skipped)")
     return readings
 
 
@@ -148,11 +158,12 @@ def main() -> None:
         print("ReSpeaker not found.")
         return
 
+    # Saved after every phase, so stopping early keeps what was measured.
     results = {}
     for name, what in PHASES:
         results[name] = run_phase(mic, name, what)
+        RESULTS_FILE.write_text(json.dumps(results, indent=1))
 
-    RESULTS_FILE.write_text(json.dumps(results, indent=1))
     print()
     print("Saved every reading to " + str(RESULTS_FILE))
 
