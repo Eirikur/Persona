@@ -58,6 +58,15 @@ def remove_citation_marks(text: str) -> str:
     return re.sub(CITATION_MARK, "", text)
 
 
+def trim_blank_edges(text: str) -> str:
+    """
+    Remove blank lines and spaces at the start and end. Reasoning models
+    (Qwen, for one) begin the answer with the blank lines left after their
+    hidden thinking, which a bubble that keeps line breaks would show.
+    """
+    return text.strip()
+
+
 # ─── The Whole Filter ─────────────────────────────────────────────────────────
 
 def clean_reply(text: str) -> str:
@@ -66,4 +75,5 @@ def clean_reply(text: str) -> str:
     text = plain_lookalikes(text)
     text = remove_bold(text)
     text = remove_citation_marks(text)
+    text = trim_blank_edges(text)
     return text
