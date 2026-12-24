@@ -23,6 +23,8 @@
 #    "halo",
 #    "nvidia-cublas-cu12",
 #    "nvidia-cudnn-cu12",
+#    "pyusb",
+#    "libusb_package",
 # ]
 # ///
 
@@ -58,6 +60,7 @@ torch.backends.nnpack.enabled = False  # silence unsupported-hardware NNPACK war
 from RealtimeSTT import AudioToTextRecorder
 
 from persona_mic_indicator import run_mic_indicator
+import persona_mic_direction
 
 # ─── Runtime State ───────────────────────────────────────────────────────────
 
@@ -151,19 +154,29 @@ def _recorder_loop(hub_url: str, stt_model: str, silence_duration: float):
         
         try:
             print(f"Sending to hub: {{'text': {text!r}, 'typed': {is_typed}}}")
-            r = httpx.post(f"{hub_url}/converse", json={"text": text, "typed": is_typed}, timeout=120.0)
+            # Where the mic heard it from, so the hub can tell the owner
+            # from someone else in the room (see persona_mic_direction.py).
+            directions = persona_mic_direction.take_last_angles()
+            print(f"Heard from (degrees, speech readings): {directions}")
+            r = httpx.post(f"{hub_url}/converse", timeout=120.0, json={
+                "text":       text,
+                "typed":      is_typed,
+                "directions": directions,
+            })
             r.raise_for_status()
             print(f"Hub responded: {r.status_code}")
         except Exception as e:
             print(f"Hub error: {e}")
 
     def on_recording_start():
+        persona_mic_direction.start()
         try:
             httpx.post(f"{hub_url}/recording_start", timeout=1.0)
         except Exception:
             pass  # the hub being briefly unavailable shouldn't matter here
 
     def on_recording_stop():
+        persona_mic_direction.stop()
         try:
             httpx.post(f"{hub_url}/recording_stop", timeout=1.0)
         except Exception:
@@ -224,6 +237,8 @@ async def lifespan(app: FastAPI):
         daemon=True,
     )
     t.start()
+
+    persona_mic_direction.begin()
 
     threading.Thread(
         target=run_mic_indicator,
