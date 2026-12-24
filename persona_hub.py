@@ -50,6 +50,7 @@ import persona_backstage
 import persona_data_window
 import persona_memory_window
 import persona_models_window
+import persona_owner_direction
 import persona_memory
 import persona_popup
 import persona_prompts
@@ -1259,8 +1260,9 @@ def sounds_like_echo(text: str) -> bool:
     return len(matching) / len(heard) >= ECHO_OVERLAP
 
 
-def hold_input(text: str) -> None:
-    """Keep voice input heard over a persona, to replay once speech finishes."""
+def hold_input(text: str, heard_from: str = "") -> None:
+    """Keep voice input heard over a persona, to replay once speech finishes.
+    heard_from: the mic direction's label for its bubble, if any."""
     with held_lock:
         held_inputs.append(text)
 
@@ -1270,7 +1272,7 @@ def hold_input(text: str) -> None:
     # The bubble shows now, where it was said, marked as waiting. Without it
     # the owner sees the persona's next replies with none of their own words
     # in between, for as long as a slow model keeps the persona talking.
-    emit("user_turn", text, speaker="you", held=True)
+    emit("user_turn", text, speaker="you", held=True, direction=heard_from)
 
     # A recording that began while the persona talked can end after the
     # persona is done. Then no round of speech is left to replay it, so
@@ -1538,10 +1540,13 @@ def close_window_command(spoken_words: str) -> bool:
     return False
 
 
-def dispatch(text: str, typed: bool = False, replayed: bool = False) -> tuple[list[str], bool]:
+def dispatch(text: str, typed: bool = False, replayed: bool = False,
+             heard_from: str = "") -> tuple[list[str], bool]:
     """
     Decide which loaded personas should respond to this input, and whether
-    it should show up as a chat bubble at all.
+    it should show up as a chat bubble at all. heard_from is the mic
+    direction's label for voice input ("you · 182°"; see
+    persona_owner_direction.py), shown on a held input's bubble.
 
     Returns (persona_names, show_bubble). persona_names is empty when no
     response is needed. show_bubble is False only for voice input dropped
@@ -1615,7 +1620,7 @@ def dispatch(text: str, typed: bool = False, replayed: bool = False) -> tuple[li
             print(f"ignored (self-hear): {normalized!r}")
             emit("ignored", ignored_reason() + ": " + original)
         else:
-            hold_input(text)
+            hold_input(text, heard_from)
         return [], False
 
     emit("heard", original)
@@ -1755,6 +1760,7 @@ class ThinkRequest(BaseModel):
     typed:    bool = False   # True = from chat box, skips the self-hear gate
     replayed: bool = False   # True = voice input held while a persona talked, now replayed
     speaker:  str  = "you"   # chat-bubble label for this input; overridden by e.g. the test trigger
+    directions: list[int] = []   # mic speech angles of this recording (persona_mic_direction.py)
 
 
 class ToolResult(BaseModel):
@@ -3026,7 +3032,17 @@ def converse(req: ThinkRequest):
         return {"text": ""}
 
     start_time = time.time()
-    to_respond, show_bubble = dispatch(req.text, req.typed, req.replayed)
+
+    # Where the mic heard it from: only a label for now, nothing is blocked
+    # (see persona_owner_direction.py).
+    heard_from = ""
+    if req.directions and not req.typed:
+        heard_from = persona_owner_direction.heard_from(req.directions)
+        share      = round(100 * persona_owner_direction.owner_share(req.directions))
+        print(f"heard from: {heard_from or 'too few readings'} "
+              f"({len(req.directions)} readings, {share}% in the owner's sector)")
+
+    to_respond, show_bubble = dispatch(req.text, req.typed, req.replayed, heard_from)
 
     if not show_bubble:
         return {"text": ""}
@@ -3037,7 +3053,7 @@ def converse(req: ThinkRequest):
     if req.replayed:
         emit("user_turn_replayed", req.text, speaker=req.speaker)
     else:
-        emit("user_turn", req.text, speaker=req.speaker)
+        emit("user_turn", req.text, speaker=req.speaker, direction=heard_from)
     announce_bubble(req.speaker, req.text)
 
     if not to_respond:

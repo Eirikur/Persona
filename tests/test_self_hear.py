@@ -33,18 +33,22 @@ import persona_hub as hub
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
-# Every event the hub emitted during the current test, as (type, text).
-events = []
+# Every event the hub emitted during the current test, as (type, text),
+# and alongside it each event's extra fields, as a dict.
+events       = []
+event_extras = []
 
 
 def remember_event(event_type, text, **extra):
     """Stand-in for hub.emit(): keep the event instead of sending it to the UI."""
     events.append((event_type, text))
+    event_extras.append(extra)
 
 
 def fresh_start():
     """Put the hub's self-hear state back to "nobody has spoken for a long time"."""
     events.clear()
+    event_extras.clear()
 
     hub.emit                    = remember_event
     hub.speaking                = False
@@ -470,6 +474,42 @@ def test_typed_stop_stops_a_talking_persona():
     hub.speaking = True
 
     assert stop_was_sent("Echo, stop", typed=True)
+
+
+def test_direction_verdicts():
+    """The mic-direction label: owner's sector, someone else, or can't tell."""
+    import persona_owner_direction as direction
+
+    assert direction.heard_from([182] * 20)               == "you · 182°"
+    assert direction.heard_from([112] * 20)               == "other? · 112°"
+    assert direction.heard_from([175] * 6 + [113] * 14)   == "you · 175°"
+    assert direction.heard_from([182, 182])               == ""
+    assert direction.heard_from([])                       == ""
+    assert direction.degrees_apart(350, 10)               == 20
+
+
+def test_held_bubble_carries_direction():
+    """Input held over a persona shows its mic-direction label on the waiting bubble."""
+    fresh_start()
+    hub.speaking = True
+
+    hub.dispatch("oh I actually meant a font", heard_from="you · 182°")
+
+    shown = []
+    for (event_type, _), extra in zip(events, event_extras):
+        if event_type == "user_turn":
+            shown.append(extra.get("direction"))
+    assert shown == ["you · 182°"]
+
+
+def test_other_voice_is_not_blocked_yet():
+    """Labels only, for now: input from outside the owner's sector still goes through."""
+    fresh_start()
+
+    to_respond, show_bubble = hub.dispatch("tell me a joke", heard_from="other? · 112°")
+
+    assert show_bubble
+    assert any(event_type == "heard" for event_type, _ in events)
 
 
 def test_display_names():

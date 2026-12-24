@@ -123,6 +123,10 @@
   }
   .message.user.held .speaker::after { content: " · waiting"; }
 
+  /* The mic heard it from outside the owner's direction (a label only,
+     for now: see persona_owner_direction.py in the hub). */
+  .message.user.other-voice .speaker { color: var(--text-muted); }
+
   /* Its turn came while muted, so nobody heard it. */
   .message.user.dropped .bubble {
     opacity: 0.4;
@@ -2162,7 +2166,11 @@
         if (typedPending.has(text)) {
           typedPending.delete(text);
         } else {
-          const msg = addBubble('user', speaker || 'you', text);
+          // Voice input carries where the mic heard it from ("you · 182°",
+          // "other? · 112°"), shown in place of the plain "you".
+          const label = data.direction || speaker || 'you';
+          const msg   = addBubble('user', label, text);
+          if (label.startsWith('other')) msg.classList.add('other-voice');
           if (data.held) {
             msg.classList.add('held');
             heldBubbles.push(msg);
