@@ -1267,6 +1267,11 @@ def hold_input(text: str) -> None:
     print(f"held (spoke over {last_speaker}): {text!r}")
     emit("held", "until " + last_speaker + " finishes: " + text)
 
+    # The bubble shows now, where it was said, marked as waiting. Without it
+    # the owner sees the persona's next replies with none of their own words
+    # in between, for as long as a slow model keeps the persona talking.
+    emit("user_turn", text, speaker="you", held=True)
+
     # A recording that began while the persona talked can end after the
     # persona is done. Then no round of speech is left to replay it, so
     # replay it now.
@@ -3014,6 +3019,10 @@ def converse(req: ThinkRequest):
     global replying
 
     if MUTED and not req.typed:
+        # Its waiting bubble is already on screen: mark it dropped.
+        if req.replayed:
+            print(f"held input dropped (muted): {req.text!r}")
+            emit("held_dropped", req.text)
         return {"text": ""}
 
     start_time = time.time()
@@ -3024,7 +3033,11 @@ def converse(req: ThinkRequest):
 
     # Shown as a chat bubble regardless of whether any persona will answer,
     # so the owner can see what speech input heard even when nobody's named.
-    emit("user_turn", req.text, speaker=req.speaker)
+    # Held input got its bubble when it was heard; now it stops waiting.
+    if req.replayed:
+        emit("user_turn_replayed", req.text, speaker=req.speaker)
+    else:
+        emit("user_turn", req.text, speaker=req.speaker)
     announce_bubble(req.speaker, req.text)
 
     if not to_respond:

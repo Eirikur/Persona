@@ -115,6 +115,21 @@
   .message.sal { align-self: flex-start; }
   .message.user { align-self: flex-end; }
 
+  /* Said while a persona talked: waiting its turn (see hold_input in the
+     hub). Turns into an ordinary bubble when it's replayed. */
+  .message.user.held .bubble {
+    opacity: 0.55;
+    border-style: dashed;
+  }
+  .message.user.held .speaker::after { content: " · waiting"; }
+
+  /* Its turn came while muted, so nobody heard it. */
+  .message.user.dropped .bubble {
+    opacity: 0.4;
+    text-decoration: line-through;
+  }
+  .message.user.dropped .speaker::after { content: " · dropped (muted)"; }
+
   /* Bubble header, two lines: the persona name, then an info line with
      model, voice, and provider. Tight line-height so the small text does
      not inherit the body's roomy 1.6. */
@@ -876,6 +891,20 @@
   const testBtn = document.getElementById('test-btn');
   const typedPending = new Set();
 
+  // Bubbles of voice input waiting its turn, oldest first (see .held).
+  const heldBubbles = [];
+
+  // The oldest waiting bubble with this text, taken off the waiting list;
+  // null if there is none (the page was reloaded since it was heard).
+  function takeHeldBubble(text) {
+    for (let i = 0; i < heldBubbles.length; i++) {
+      if (heldBubbles[i].querySelector('.bubble').textContent === text) {
+        return heldBubbles.splice(i, 1)[0];
+      }
+    }
+    return null;
+  }
+
   // HEARING is the pipeline's base/idle state (lit like the others below
   // when nothing else is happening) and it also doubles as the mute toggle:
   // click it to stop the hub from acting on voice input during smoke tests.
@@ -1043,6 +1072,7 @@
     msg.appendChild(bub);
     conv.appendChild(msg);
     conv.scrollTop = conv.scrollHeight;
+    return msg;
   }
 
   // Persona keys are internal ("sal"); this is the one place that
@@ -2132,7 +2162,25 @@
         if (typedPending.has(text)) {
           typedPending.delete(text);
         } else {
+          const msg = addBubble('user', speaker || 'you', text);
+          if (data.held) {
+            msg.classList.add('held');
+            heldBubbles.push(msg);
+          }
+        }
+      } else if (type === 'user_turn_replayed') {
+        // A waiting bubble's turn has come: it stops waiting, in place.
+        const msg = takeHeldBubble(text);
+        if (msg) {
+          msg.classList.remove('held');
+        } else {
           addBubble('user', speaker || 'you', text);
+        }
+      } else if (type === 'held_dropped') {
+        const msg = takeHeldBubble(text);
+        if (msg) {
+          msg.classList.remove('held');
+          msg.classList.add('dropped');
         }
       } else if (type === 'roster') {
         loadRoster();
