@@ -1,0 +1,77 @@
+# 2026-12-26 — Lemonade downloads (step 1 of 3 done)
+
+Branch `lemonade-downloads`, stacked on `mic-direction` (needs the Lemonade
+provider, which isn't on main yet).
+
+## Goal
+
+Search Hugging Face and ModelScope and download models into Lemonade from a
+Persona page, without the browser doing the download (the owner closes the
+browser to close all windows).
+
+## Design (approved 2026-12-26)
+
+- **Where:** a third view, "Get models", in the Persona Models window, beside
+  Changes / All models.
+- **Search:** the custom search list, asking Lemonade as you type (3 letters
+  minimum, 50 results maximum). Searching `gguf` gives a "most popular" list,
+  so the view can open on that. Hugging Face's "total" only repeats the
+  limit; don't show it.
+- **Versions:** clicking a repository lists its variants with sizes and the
+  free disk space; greyed out when it won't fit.
+- **Download:** Lemonade owns it, so it keeps going without the page.
+- **Downloads strip:** progress, Pause / Resume / Cancel, rebuilt from
+  Lemonade's list when the window opens.
+- **Finish:** the hub watches (Lemonade forgets a finished job after 30 s),
+  System announces it, and it must not be announced again as "new" at the
+  next startup check.
+- **Left out of version one:** deleting models, update checks, non-GGUF
+  models, gated models.
+
+## Built (step 1): commits f4807dd, 4ba0481
+
+- `persona_lemonade_downloads.py`: search, variants, free_bytes,
+  start_download, resume, pause, cancel, remove, model_info.
+- Hub routes: `GET /lemonade/search`, `GET /lemonade/variants`,
+  `POST /lemonade/download`, `GET /lemonade/downloads`,
+  `POST /lemonade/downloads/control` (pause, resume, cancel, remove).
+
+## Learned from Lemonade (tested live)
+
+- The API is at `http://127.0.0.1:13305/api/v1/...`. The docs are in
+  `/usr/share/lemonade-server/resources/docs/api/lemonade.md`.
+- Use `stream: true, subscribe: false`, or closing the connection cancels
+  the download.
+- Names are `user.<owner>-<repo>-<variant>`. Lemonade's model list shows
+  them without `user.`. A clash with a different checkpoint or source is
+  refused.
+- **Resume** = pull again by name only; it continues from the `.partial`
+  file.
+- **Cancel** leaves the `.partial` file. Persona's cancel waits for the
+  download to stop, removes the job, then deletes the model. It skips the
+  delete when the model was already complete.
+- Requests use checkpoints by role, as the built-in models do: `main`,
+  `mmproj`, and the variant's `draft` (MTP).
+- Lemonade matches by file: built-in entries that use the same file show as
+  downloaded. The "already have it" ✓ must compare files, not names.
+- Free space: `GET /system-info` → `model_storage.free_bytes`.
+
+## Where we stopped
+
+- Downloaded and kept: **Gemma 4 12B Q4_K_M** (7.2 GB, with vision + MTP),
+  listed as `unsloth-gemma-4-12b-it-GGUF-Q4_K_M`.
+- Test model still to delete: `unsloth-Qwen3-0.6B-GGUF-Q4_0`. Two built-in
+  Qwen3-0.6B entries show as downloaded only because they share its file.
+- **Not tested yet:**
+  1. Closing the windows *during* a download. The owner didn't get to it;
+     the download finished with the hub up the whole time.
+  2. Stopping `persona.target` during a download. It should be fine:
+     lemond is only "wanted" by the target, not part of it.
+  3. Restarting Lemonade during a download (this unloads Hal's model).
+  4. One chat message to a downloaded model (this swaps the loaded model).
+
+## Next
+
+- Finish the tests above, each with the owner's OK.
+- Step 2: the search and versions views in the Models window.
+- Step 3: the downloads strip, the hub's watcher, System's announcement.
