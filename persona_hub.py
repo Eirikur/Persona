@@ -48,6 +48,7 @@ from persona_schemas import (
 from persona_scripts import SCRIPTS, script_output
 import persona_backstage
 import persona_data_window
+import persona_lemonade_downloads
 import persona_memory_window
 import persona_models_window
 import persona_owner_direction
@@ -1805,6 +1806,17 @@ class PopupAnswer(BaseModel):
     button: str   # the label of the button the owner pressed
 
 
+class LemonadeDownloadRequest(BaseModel):
+    checkpoint: str   # repository id, e.g. "unsloth/Qwen3-0.6B-GGUF"
+    source:     str   # "huggingface" or "modelscope"
+    variant:    str   # e.g. "Q4_K_M"
+
+
+class LemonadeControlRequest(BaseModel):
+    job_id: str   # e.g. "model:user.Qwen3-0.6B-GGUF-Q4_K_M"
+    action: str   # "pause", "cancel" or "remove"
+
+
 class TimerRequest(BaseModel):
     persona:        str               # display name of the persona setting it, e.g. "Sal"
     note:           str               # what the persona wants to do when it fires
@@ -1890,6 +1902,74 @@ def get_models(provider: str):
         "default":  DEFAULT_MODELS[provider],
         "models":   models,
     }
+
+
+# Lemonade downloads, for the Persona Models window's "Get models" view.
+# The page asks the hub, the hub asks Lemonade (persona_lemonade_downloads.py),
+# and Lemonade does the downloading. These live under /lemonade/, not
+# /models/, so GET /models/{provider} can't mistake them for a provider.
+
+def lemonade_failed(problem: persona_lemonade_downloads.LemonadeError) -> HTTPException:
+    """Turn a Lemonade problem into an error answer the page can show as it is."""
+    return HTTPException(status_code=502, detail=str(problem))
+
+
+@app.get("/lemonade/search")
+def lemonade_search(query: str, source: str = "huggingface"):
+    """Search Hugging Face or ModelScope for GGUF models; "gguf" lists the most popular."""
+    try:
+        return persona_lemonade_downloads.search(query, source)
+    except persona_lemonade_downloads.LemonadeError as problem:
+        raise lemonade_failed(problem)
+
+
+@app.get("/lemonade/variants")
+def lemonade_variants(checkpoint: str, source: str = "huggingface"):
+    """
+    One repository's variants with their sizes, plus the free space on
+    Lemonade's model disk ("free_bytes"), so the page can grey out a
+    variant that won't fit.
+    """
+    try:
+        details = persona_lemonade_downloads.variants(checkpoint, source)
+        details["free_bytes"] = persona_lemonade_downloads.free_bytes()
+    except persona_lemonade_downloads.LemonadeError as problem:
+        raise lemonade_failed(problem)
+
+    return details
+
+
+@app.post("/lemonade/download")
+def lemonade_download(req: LemonadeDownloadRequest):
+    """
+    Start downloading one variant. Lemonade owns the download, so it keeps
+    going if the page, the browser or Persona closes. Answers the job.
+    """
+    try:
+        job = persona_lemonade_downloads.start_download(req.checkpoint, req.source, req.variant)
+    except persona_lemonade_downloads.LemonadeError as problem:
+        raise lemonade_failed(problem)
+
+    emit("log", "Lemonade: downloading " + job["model_name"] + " from " + req.source)
+    return job
+
+
+@app.get("/lemonade/downloads")
+def lemonade_downloads():
+    """Every download Lemonade is keeping, so the page can rebuild its list after a reload."""
+    try:
+        return persona_lemonade_downloads.downloads()
+    except persona_lemonade_downloads.LemonadeError as problem:
+        raise lemonade_failed(problem)
+
+
+@app.post("/lemonade/downloads/control")
+def lemonade_download_control(req: LemonadeControlRequest):
+    """Pause, cancel or remove one download."""
+    try:
+        return persona_lemonade_downloads.control(req.job_id, req.action)
+    except persona_lemonade_downloads.LemonadeError as problem:
+        raise lemonade_failed(problem)
 
 
 @app.post("/persona/{persona_name}/settings")
