@@ -353,6 +353,11 @@
     text-decoration: line-through;
   }
 
+  /* Keep the strike off the live dot: an inline-block doesn't take its
+     parent's line-through, which otherwise turned "· HEARING" into
+     "— HEARING" while muted. */
+  .state-label.live::before { display: inline-block; }
+
   /* ── tab bar ── */
   #tabbar {
     display: flex;
@@ -437,6 +442,10 @@
      the tab shows. The shared roster is hidden while this tab shows, so a
      click can only mean one thing. */
   body.picking #roster { display: none; }
+
+  /* The room roster belongs to the Chat tab only: on the other tabs its
+     clicks change nothing there, and it looked like the Personas picker. */
+  body.off-chat #roster { display: none; }
 
   #persona-picker {
     display: flex;
@@ -1305,6 +1314,7 @@
     history.replaceState(null, '', '#' + name);
     document.body.classList.toggle('wide', WIDE_TABS.includes(name));
     document.body.classList.toggle('picking', name === 'personas');
+    document.body.classList.toggle('off-chat', name !== 'chat');
 
     const [width, height] = TAB_WINDOW_SIZES[name];
     window.resizeTo(width, height);
