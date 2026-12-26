@@ -56,6 +56,31 @@ now?".
   could use it, and so could Claude Code from the terminal (run checks, read
   state) instead of curl and log greps.
 
+## Idea 3 (added 2026-12-26): System runs a status script
+
+The owner came across a small standalone Bash "system info" script
+(https://dev.to/beta_shorts_7f1150259405a/building-a-system-information-fetch-tool-in-bash-56h0).
+It's no more advanced than the owner's .bashrc, but its being a separate
+script is what made it interesting. Not a great fit as it stands; it could be
+a seed to improve over time.
+
+- **What it prints:** CPU model (/proc/cpuinfo), load (top or uptime), memory
+  used/total (free -m), disk use of / (df -h), local IP (hostname -I). It takes
+  no arguments, needs no root, and makes no network calls.
+- **The idea:** "System, how's the machine?" runs a script like this and
+  answers from its output. That fits System's role (OS monitoring and
+  history).
+- **What it needs:** a command-execution tool. That's the part to be careful
+  with, even though System has no web exposure:
+  - run **named scripts from a fixed folder** only, never a command line
+    written by the model;
+  - no arguments at first, or only from a fixed list;
+  - read-only scripts, a time limit, and output capped in size;
+  - every run shown in Backstage, as with Idea 2.
+- **Over time:** add Persona's own facts (services up, GPU/ROCm memory, the
+  loaded LLM, mic present), the things .bashrc can't know. That brings it
+  close to Idea 2's "System, is everything healthy?".
+
 ## Related
 
 - The owner wants to be more proactive about **tool security** in general;
