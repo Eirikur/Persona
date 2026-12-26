@@ -165,9 +165,14 @@ def log_event(event: str, alert: dict) -> None:
 # ─── Sending and Answering ────────────────────────────────────────────────────
 
 def add_alert(persona: str, title: str, message: str, buttons: list[str],
-              actions: dict | None = None) -> dict:
+              actions: dict | None = None, timer_id: int = 0) -> dict:
     """
     Keep a new open alert from this persona, save it, log it, and return it.
+
+    timer_id is the timer whose turn sent it, 0 if none. A repeating
+    reminder's new card replaces its older open one, so its cards never
+    pile up, and cancelling the timer closes its card (see
+    close_timer_alerts()).
 
     actions is for alerts the hub itself sends (System's): for each button
     label, what the hub should do when it is pressed, e.g. {"kind":
@@ -181,9 +186,17 @@ def add_alert(persona: str, title: str, message: str, buttons: list[str],
     if actions is None:
         actions = {}
 
-    now = time.time()
+    now      = time.time()
+    replaced = []
 
     with alerts_lock:
+        if timer_id:
+            for older in alerts:
+                if older["state"] == "open" and older.get("timer") == timer_id:
+                    older["state"]    = "replaced"
+                    older["answered"] = now
+                    replaced.append(older)
+
         alert = {
             "id":        next_id(),
             "persona":   persona,
@@ -198,12 +211,41 @@ def add_alert(persona: str, title: str, message: str, buttons: list[str],
             "missed":    False,
             "announced": now,
             "actions":   actions,
+            "timer":     timer_id,
         }
         alerts.append(alert)
         save()
 
+    for older in replaced:
+        log_event("replaced by alert " + str(alert["id"]), older)
+
     log_event("sent", alert)
     return alert
+
+
+def close_timer_alerts(timer_id: int) -> list[dict]:
+    """
+    Close every open card this timer sent, because the timer was cancelled:
+    a cancelled reminder shouldn't keep bringing its window back. Saved,
+    logged, and returned.
+    """
+    now    = time.time()
+    closed = []
+
+    with alerts_lock:
+        for alert in alerts:
+            if alert["state"] == "open" and alert.get("timer") == timer_id:
+                alert["state"]    = "closed"
+                alert["answered"] = now
+                closed.append(alert)
+
+        if closed:
+            save()
+
+    for alert in closed:
+        log_event("closed, timer " + str(timer_id) + " cancelled", alert)
+
+    return closed
 
 
 def answer_alert(alert_id: int, button: str) -> dict | None:

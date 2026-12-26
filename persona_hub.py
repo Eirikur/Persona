@@ -2149,6 +2149,10 @@ def alert_notice(alert: dict) -> str:
     if alert["state"] == "answered":
         return alert["persona"] + "'s alert " + str(alert["id"]) + " answered: " + alert["answer"]
 
+    if alert["state"] == "closed":
+        return (alert["persona"] + "'s alert " + str(alert["id"]) + " closed: timer "
+                + str(alert["timer"]) + " was cancelled")
+
     return alert["persona"] + " sent alert " + str(alert["id"]) + ": " + heading
 
 
@@ -2160,17 +2164,19 @@ def popup(req: PopupRequest):
     Returns at once, without waiting for the window: the persona's reply
     may be waiting on this call (see persona_popup.py).
     """
-    return send_alert(req.persona, req.title, req.message, req.buttons)
+    timer_id = timer_in_turn.get(req.persona, 0)
+    return send_alert(req.persona, req.title, req.message, req.buttons, timer_id=timer_id)
 
 
 def send_alert(persona: str, title: str, message: str, buttons: list[str],
-               actions: dict | None = None) -> dict:
+               actions: dict | None = None, timer_id: int = 0) -> dict:
     """
     Keep an alert from this persona (its display name, e.g. "Sal"), send a
     desktop notification, note it in TRACE, and bring its alert window
-    forward. actions: see persona_popup.add_alert(). Returns the alert.
+    forward. actions and timer_id: see persona_popup.add_alert(). Returns
+    the alert.
     """
-    alert = persona_popup.add_alert(persona, title, message, buttons, actions)
+    alert = persona_popup.add_alert(persona, title, message, buttons, actions, timer_id)
 
     persona_popup.notify(alert)
     emit("popup", alert_notice(alert), persona=alert["persona"], error=False)
@@ -2317,6 +2323,12 @@ def timer_fired(timer: dict) -> None:
     threading.Thread(target=deliver_timer, args=(timer,), daemon=True).start()
 
 
+# The timer each persona is answering right now, by display name, e.g.
+# {"Sal": 19}: a card the persona pops up during that turn belongs to the
+# timer (see persona_popup.add_alert()).
+timer_in_turn = {}
+
+
 def deliver_timer(timer: dict) -> None:
     """
     Give a fired timer to the persona that set it. The chat shows its note
@@ -2331,7 +2343,11 @@ def deliver_timer(timer: dict) -> None:
     speaker = "⏰ " + timer["persona"] + "'s timer " + str(timer["id"])
     message = persona_timers.fired_message(timer)
 
-    reply = deliver_to_persona(pname, timer["note"], message, speaker=speaker, timer_turn=True)
+    timer_in_turn[timer["persona"]] = timer["id"]
+    try:
+        reply = deliver_to_persona(pname, timer["note"], message, speaker=speaker, timer_turn=True)
+    finally:
+        timer_in_turn.pop(timer["persona"], None)
 
     # The persona's model couldn't answer (its server down, a key refused):
     # reply_failed() has said so, but the reminder itself must still reach
@@ -2351,7 +2367,8 @@ def timer_failed_alert(timer: dict) -> None:
                + "so this is the reminder exactly as it was set: timer "
                + str(timer["id"]) + ".)")
 
-    alert = persona_popup.add_alert(timer["persona"], "⏰ Reminder", message, ["Okay"])
+    alert = persona_popup.add_alert(timer["persona"], "⏰ Reminder", message, ["Okay"],
+                                    timer_id=timer["id"])
     print("timer " + str(timer["id"]) + ": the persona couldn't answer; shown as alert " + str(alert["id"]))
 
     persona_popup.notify(alert)
@@ -2383,12 +2400,23 @@ def timer_list(persona: str):
 
 @app.post("/timers/cancel/{timer_id}")
 def timer_cancel(timer_id: int):
-    """Cancel a waiting timer. 404 if there is no such waiting timer."""
+    """
+    Cancel a waiting timer, and close the cards it already sent, so a
+    cancelled reminder stops bringing its window back. 404 if there is no
+    such waiting timer.
+    """
     timer = persona_timers.cancel_timer(timer_id)
     if timer is None:
         raise HTTPException(status_code=404, detail="no such waiting timer")
 
     emit("timer", timer_notice(timer), persona=timer["persona"], error=False)
+
+    closed = persona_popup.close_timer_alerts(timer_id)
+    for alert in closed:
+        emit("popup", alert_notice(alert), persona=alert["persona"], error=False)
+
+    if closed and not persona_popup.open_alerts(timer["persona"]):
+        persona_popup.close_window(timer["persona"])
     rearm_wake()
     return timer
 
