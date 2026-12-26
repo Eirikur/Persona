@@ -14,6 +14,8 @@ Lemonade's API is documented in
 /usr/share/lemonade-server/resources/docs/api/lemonade.md
 """
 
+import time
+
 import httpx
 
 from persona_schemas import LEMONADE_URL
@@ -26,12 +28,17 @@ SEARCH_LIMIT     = 50     # Lemonade's own maximum
 SEARCH_MIN_CHARS = 3      # Lemonade refuses shorter searches
 SEARCH_TIMEOUT   = 30.0   # seconds; the registries can be slow
 QUICK_TIMEOUT    = 10.0   # seconds, for questions Lemonade answers itself
-CONTROL_ACTIONS  = ("pause", "cancel", "remove")
+CANCEL_WAIT      = 15     # seconds to wait for a cancelled download to stop
 
-# Names Lemonade gives models Persona downloads: "user." keeps them apart
-# from Lemonade's built-in models, and the variant on the end keeps two
-# quantizations of one repository apart.
+# Names Persona registers its downloads under, e.g.
+# user.unsloth-Qwen3-0.6B-GGUF-Q4_K_M. "user." keeps them apart from
+# Lemonade's built-in models; the repository's owner keeps two owners'
+# copies of a model apart; the variant keeps two quantizations apart.
+# Lemonade's model list shows them without the "user." part.
 MODEL_NAME_PREFIX = "user."
+
+# Labels that promise a draft model; dropped when a variant has none.
+DRAFT_LABELS = ("mtp", "dflash")
 
 
 # ─── Errors ───────────────────────────────────────────────────────────────────
@@ -114,9 +121,75 @@ def free_bytes() -> int:
 
 # ─── Downloading ──────────────────────────────────────────────────────────────
 
-def model_name_for(suggested_name: str, variant: str) -> str:
-    """The name Lemonade will list the download under, e.g. user.Qwen3-0.6B-GGUF-Q4_K_M."""
-    return MODEL_NAME_PREFIX + suggested_name + "-" + variant
+def model_name_for(checkpoint: str, variant: str) -> str:
+    """The name Persona registers a download under, e.g. user.unsloth-Qwen3-0.6B-GGUF-Q4_K_M."""
+    owner, repository = checkpoint.split("/", 1)
+
+    return MODEL_NAME_PREFIX + owner + "-" + repository + "-" + variant
+
+
+def model_info(model_name: str) -> dict | None:
+    """What Lemonade knows about one model (checkpoint, source, "downloaded"), or None if it has no such model."""
+    try:
+        answer = httpx.get(LEMONADE_URL + "/models/" + model_name, timeout=QUICK_TIMEOUT)
+    except httpx.HTTPError as problem:
+        raise LemonadeError("Lemonade isn't answering: " + str(problem))
+
+    if answer.status_code == 404:
+        return None
+
+    if answer.status_code >= 400:
+        raise LemonadeError("Lemonade said " + str(answer.status_code) + ": " + answer.text[:400])
+
+    return answer.json()
+
+
+def download_request(checkpoint: str, source: str, variant: str) -> dict:
+    """
+    Build the request Lemonade needs to register and download one variant:
+    its main file, plus the vision file (mmproj) and the draft model when
+    the repository has them, laid out the way Lemonade's own built-in
+    models are ("repository:file" by role).
+    """
+    details = variants(checkpoint, source)
+
+    chosen = None
+    for choice in details["variants"]:
+        if choice["name"] == variant:
+            chosen = choice
+
+    if chosen is None:
+        raise LemonadeError(checkpoint + " has no variant " + variant)
+
+    checkpoints = {"main": checkpoint + ":" + variant}
+
+    if details["mmproj_files"]:
+        checkpoints["mmproj"] = checkpoint + ":" + details["mmproj_files"][0]
+
+    labels = []
+    for label in details["suggested_labels"]:
+        labels.append(label)
+
+    if chosen.get("draft_file"):
+        checkpoints["draft"] = checkpoint + ":" + chosen["draft_file"]
+    else:
+        for label in DRAFT_LABELS:
+            if label in labels:
+                labels.remove(label)
+
+    return {
+        "model_name":  model_name_for(checkpoint, variant),
+        "checkpoints": checkpoints,
+        "recipe":      details["recipe"],
+        "source":      source,
+        "labels":      labels,
+
+        # The server owns the download: it answers at once and keeps going
+        # after this request ends. (With subscribe true, the default,
+        # closing the connection would cancel it.)
+        "stream":      True,
+        "subscribe":   False,
+    }
 
 
 def start_download(checkpoint: str, source: str, variant: str) -> dict:
@@ -124,35 +197,35 @@ def start_download(checkpoint: str, source: str, variant: str) -> dict:
     Start a server-owned download of one variant of a repository, and
     answer Lemonade's first snapshot of the download job.
 
-    Asks Lemonade for the repository's details first, so the vision file
-    (mmproj) comes along when the model has one, and the model gets the
-    labels Lemonade suggests.
+    Refuses when the name is already taken by a different model, so a
+    download never re-points a model Lemonade already has.
     """
-    details = variants(checkpoint, source)
+    body = download_request(checkpoint, source, variant)
 
-    known = []
-    for choice in details["variants"]:
-        known.append(choice["name"])
+    existing = model_info(body["model_name"])
+    if existing is not None:
+        same_files  = existing.get("checkpoints", {}).get("main") == body["checkpoints"]["main"]
+        same_source = existing.get("registry_source") == source
 
-    if variant not in known:
-        raise LemonadeError(checkpoint + " has no variant " + variant)
+        if not (same_files and same_source):
+            raise LemonadeError(body["model_name"] + " is already a different model, from "
+                                + str(existing.get("checkpoint")) + " on "
+                                + str(existing.get("registry_source")))
 
+    return ask_lemonade("POST", "/pull", QUICK_TIMEOUT, body=body)
+
+
+def resume(model_name: str) -> dict:
+    """
+    Carry on with a paused (or failed) download. Lemonade picks up from
+    the partial file, and needs only the name it registered the model
+    under, so this works after the page reloads.
+    """
     body = {
-        "model_name": model_name_for(details["suggested_name"], variant),
-        "checkpoint": checkpoint + ":" + variant,
-        "recipe":     details["recipe"],
-        "source":     source,
-        "labels":     details["suggested_labels"],
-
-        # The server owns the download: it answers at once and keeps going
-        # after this request ends. (With subscribe true, the default,
-        # closing the connection would cancel it.)
+        "model_name": model_name,
         "stream":     True,
         "subscribe":  False,
     }
-
-    if details["mmproj_files"]:
-        body["mmproj"] = details["mmproj_files"][0]
 
     return ask_lemonade("POST", "/pull", QUICK_TIMEOUT, body=body)
 
@@ -162,14 +235,75 @@ def downloads() -> list[dict]:
     return ask_lemonade("GET", "/downloads", QUICK_TIMEOUT)
 
 
-def control(job_id: str, action: str) -> dict:
-    """Pause, cancel or remove one download job, by its id (e.g. "model:user.Qwen3-0.6B-GGUF-Q4_K_M")."""
-    if action not in CONTROL_ACTIONS:
-        raise LemonadeError("Unknown download action: " + action)
+def find_job(job_id: str) -> dict | None:
+    """One download job from Lemonade's list, by its id, or None if it isn't listed."""
+    for job in downloads():
+        if job["id"] == job_id:
+            return job
 
+    return None
+
+
+def pause(job_id: str) -> dict:
+    """Pause one download; resume() carries on from where it stopped."""
     body = {
         "id":     job_id,
-        "action": action,
+        "action": "pause",
     }
 
     return ask_lemonade("POST", "/downloads/control", QUICK_TIMEOUT, body=body)
+
+
+def remove(job_id: str) -> dict:
+    """Take a stopped job (finished, cancelled or failed) off Lemonade's list."""
+    body = {
+        "id":     job_id,
+        "action": "remove",
+    }
+
+    return ask_lemonade("POST", "/downloads/control", QUICK_TIMEOUT, body=body)
+
+
+def cancel(job_id: str) -> dict:
+    """
+    Cancel one download and clean up after it.
+
+    Lemonade's cancel leaves the partial file on disk, so this waits for
+    the download to stop, takes the job off the list, and then asks
+    Lemonade to delete the model, which removes the partial file and the
+    model's entry. The delete is skipped when the model was already fully
+    downloaded (an update was cancelled), so the good copy stays.
+    """
+    job = find_job(job_id)
+    if job is None:
+        raise LemonadeError("No download " + job_id)
+
+    model_name = job["model_name"]
+    before     = model_info(model_name)
+
+    body = {
+        "id":     job_id,
+        "action": "cancel",
+    }
+    ask_lemonade("POST", "/downloads/control", QUICK_TIMEOUT, body=body)
+
+    # Wait for the download to stop before touching its files.
+    waited = 0.0
+    while waited < CANCEL_WAIT:
+        job = find_job(job_id)
+        if job is None or not job["running"]:
+            break
+        time.sleep(0.5)
+        waited = waited + 0.5
+
+    if job is not None and job["running"]:
+        raise LemonadeError(model_name + " didn't stop within " + str(CANCEL_WAIT) + " seconds")
+
+    remove(job_id)
+
+    if before is not None and before.get("downloaded"):
+        return {"status": "cancelled", "model_name": model_name, "deleted": False}
+
+    ask_lemonade("POST", "/delete", QUICK_TIMEOUT, body={"model_name": model_name})
+
+    return {"status": "cancelled", "model_name": model_name, "deleted": True}

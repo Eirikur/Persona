@@ -1814,7 +1814,7 @@ class LemonadeDownloadRequest(BaseModel):
 
 class LemonadeControlRequest(BaseModel):
     job_id: str   # e.g. "model:user.Qwen3-0.6B-GGUF-Q4_K_M"
-    action: str   # "pause", "cancel" or "remove"
+    action: str   # "pause", "resume", "cancel" or "remove"
 
 
 class TimerRequest(BaseModel):
@@ -1965,11 +1965,32 @@ def lemonade_downloads():
 
 @app.post("/lemonade/downloads/control")
 def lemonade_download_control(req: LemonadeControlRequest):
-    """Pause, cancel or remove one download."""
+    """
+    Pause, resume, cancel or remove one download. Cancel also deletes the
+    partial file; resume carries on from it.
+    """
+    # A model download's job id is "model:" and the model's name.
+    model_name = req.job_id.removeprefix("model:")
+
     try:
-        return persona_lemonade_downloads.control(req.job_id, req.action)
+        if req.action == "pause":
+            return persona_lemonade_downloads.pause(req.job_id)
+
+        if req.action == "resume":
+            return persona_lemonade_downloads.resume(model_name)
+
+        if req.action == "cancel":
+            answer = persona_lemonade_downloads.cancel(req.job_id)
+            emit("log", "Lemonade: cancelled downloading " + model_name)
+            return answer
+
+        if req.action == "remove":
+            return persona_lemonade_downloads.remove(req.job_id)
+
     except persona_lemonade_downloads.LemonadeError as problem:
         raise lemonade_failed(problem)
+
+    raise HTTPException(status_code=400, detail="Unknown download action: " + req.action)
 
 
 @app.post("/persona/{persona_name}/settings")
