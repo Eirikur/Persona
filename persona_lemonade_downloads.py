@@ -112,6 +112,23 @@ def variants(checkpoint: str, source: str) -> dict:
     return ask_lemonade("GET", "/pull/variants", SEARCH_TIMEOUT, params=params)
 
 
+def downloaded_checkpoints() -> list[str]:
+    """
+    The main checkpoint of every model Lemonade has downloaded, such as
+    "unsloth/gemma-4-12b-it-GGUF:Q4_K_M" or "ggml-org/gpt-oss-120b-GGUF:gpt-oss-120b-MXFP4.gguf"
+    (a variant name or a file name after the colon). The page uses these
+    to tick what's already here, by file rather than by model name.
+    """
+    answer = ask_lemonade("GET", "/models", QUICK_TIMEOUT)
+
+    checkpoints = []
+    for model in answer["data"]:
+        if model.get("downloaded") and model.get("checkpoint"):
+            checkpoints.append(model["checkpoint"])
+
+    return checkpoints
+
+
 def free_bytes() -> int:
     """How many bytes are free on the disk Lemonade keeps its models on."""
     info = ask_lemonade("GET", "/system-info", QUICK_TIMEOUT)

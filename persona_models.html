@@ -65,13 +65,15 @@
     letter-spacing: normal;
   }
 
-  /* The view switch: two buttons side by side, the chosen one filled. */
-  #view-switch {
-    margin-left: auto;
+  /* A switch: buttons side by side, the chosen one filled. Used for the
+     view (Changes / All models / Get models) and the download source. */
+  .switch {
     display: flex;
   }
 
-  #view-switch button {
+  #view-switch { margin-left: auto; }
+
+  .switch button {
     padding: 2px 12px;
     background: transparent;
     border: 1px solid var(--accent);
@@ -82,10 +84,11 @@
     cursor: pointer;
   }
 
-  #view-switch button:first-child { border-radius: 6px 0 0 6px; }
-  #view-switch button:last-child  { border-radius: 0 6px 6px 0; border-left: none; }
+  .switch button:first-child { border-radius: 6px 0 0 6px; }
+  .switch button:last-child  { border-radius: 0 6px 6px 0; }
+  .switch button + button    { border-left: none; }
 
-  #view-switch button.chosen {
+  .switch button.chosen {
     background: var(--accent);
     color: var(--bg);
   }
@@ -93,6 +96,130 @@
   main { padding: 12px 20px 40px; }
 
   .empty { color: var(--text-muted); }
+
+  /* Get models shows its own part of the page instead of the providers. */
+  #get { display: none; }
+  body.view-get #get       { display: block; }
+  body.view-get #providers { display: none; }
+
+
+  /* ─── Get Models: Search ───────────────────────────────────────────────── */
+
+  .search-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+
+  #search {
+    flex: 1;
+    padding: 6px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-result);
+    font-family: var(--font-data);
+    font-size: 14px;
+    caret-color: var(--accent);
+  }
+
+  #search:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  #search::placeholder { color: var(--text-muted); }
+
+  #get-status {
+    min-height: 1.6em;
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  #get-status.problem { color: #d08770; }
+
+
+  /* ─── Get Models: One Repository ───────────────────────────────────────── */
+
+  .repo {
+    margin-bottom: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .repo-line {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 6px 14px;
+    cursor: pointer;
+  }
+
+  .repo-line:hover { background: var(--border); border-radius: var(--radius); }
+
+  .repo-name {
+    font-family: var(--font-data);
+    font-size: 13px;
+    color: var(--text-result);
+  }
+
+  .repo-owner { color: var(--text-muted); }
+
+  .repo-facts {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-info);
+    white-space: nowrap;
+  }
+
+  /* Already here: some variant of this repository is downloaded. */
+  .have { color: var(--accent); }
+
+  .versions {
+    padding: 4px 14px 10px 30px;
+    font-size: 13px;
+  }
+
+  .versions .free {
+    margin-bottom: 4px;
+    color: var(--text-muted);
+  }
+
+  .version {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 2px 0;
+    font-family: var(--font-data);
+    color: var(--text-info);
+  }
+
+  .version .name { width: 14em; color: var(--text-result); }
+  .version .size { width: 6em; text-align: right; }
+
+  .version button {
+    padding: 0 10px;
+    background: transparent;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    color: var(--accent);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .version button:hover { background: var(--accent); color: var(--bg); }
+
+  /* Too big for the free space: shown, but not offered. */
+  .version.too-big { color: var(--text-muted); }
+  .version.too-big .name { color: var(--text-muted); }
+
+  .version .said { font-family: var(--font-ui); color: var(--text-muted); }
+  .version .said.problem { color: #d08770; }
+  .version .said.have    { color: var(--accent); }
 
 
   /* ─── One Provider ─────────────────────────────────────────────────────── */
@@ -150,19 +277,40 @@
 
 <header>
   Persona Models
-  <span class="note">changes since the list kept last time</span>
-  <span id="view-switch">
+  <span class="note" id="note">changes since the list kept last time</span>
+  <span class="switch" id="view-switch">
     <button id="view-changes" type="button">Changes</button>
     <button id="view-all" type="button">All models</button>
+    <button id="view-get" type="button">Get models</button>
   </span>
 </header>
 
 <main id="providers"></main>
 
+<main id="get">
+  <div class="search-row">
+    <span class="switch" id="source-switch">
+      <button id="source-hf" type="button" class="chosen">Hugging Face</button>
+      <button id="source-ms" type="button">ModelScope</button>
+    </span>
+    <input id="search" type="text" spellcheck="false" autocomplete="off"
+           placeholder="search a model name, e.g. gemma">
+  </div>
+  <div id="get-status"></div>
+  <div id="results"></div>
+</main>
+
 <script>
   const providersEl   = document.getElementById('providers');
   const viewChangesEl = document.getElementById('view-changes');
   const viewAllEl     = document.getElementById('view-all');
+  const viewGetEl     = document.getElementById('view-get');
+  const noteEl        = document.getElementById('note');
+  const searchEl      = document.getElementById('search');
+  const getStatusEl   = document.getElementById('get-status');
+  const resultsEl     = document.getElementById('results');
+  const sourceHfEl    = document.getElementById('source-hf');
+  const sourceMsEl    = document.getElementById('source-ms');
 
 
   // ── drawing ──
@@ -263,27 +411,344 @@
           providersEl.prepend(none);
         }
 
-        showView(anyChanged ? 'changes' : 'all');
+        // ... but never pull the owner out of Get models.
+        if (currentView !== 'get') showView(anyChanged ? 'changes' : 'all');
       });
   }
 
 
   // ── the view switch ──
 
-  // 'changes': only new and gone models; 'all': every model.
+  const NOTES = {
+    changes: 'changes since the list kept last time',
+    all:     'every model each provider offers',
+    get:     'download models into Lemonade · Lemonade does the downloading, '
+             + 'so closing this window doesn\'t stop it',
+  };
+
+  let currentView = '';
+
+  // 'changes': only new and gone models; 'all': every model;
+  // 'get': search Hugging Face or ModelScope and download into Lemonade.
   function showView(view) {
+    currentView = view;
+
     document.body.classList.toggle('changes-only', view === 'changes');
+    document.body.classList.toggle('view-get', view === 'get');
     viewChangesEl.classList.toggle('chosen', view === 'changes');
     viewAllEl.classList.toggle('chosen', view === 'all');
+    viewGetEl.classList.toggle('chosen', view === 'get');
+    noteEl.textContent = NOTES[view];
+
+    if (view === 'get') openGetModels();
   }
 
   viewChangesEl.addEventListener('click', () => showView('changes'));
   viewAllEl.addEventListener('click', () => showView('all'));
+  viewGetEl.addEventListener('click', () => showView('get'));
+
+
+  // ── get models: helpers ──
+
+  // 4825950 -> "4.8 M downloads"
+  function downloadsText(count) {
+    if (count >= 1000000) return (count / 1000000).toFixed(1) + ' M downloads';
+    if (count >= 1000)    return Math.round(count / 1000) + ' k downloads';
+    return count + ' downloads';
+  }
+
+  // 7123456789 -> "7.1 GB"; 1636172419072 -> "1.6 TB"
+  function sizeText(bytes) {
+    if (bytes >= 1e12) return (bytes / 1e12).toFixed(1) + ' TB';
+    if (bytes >= 1e9)  return (bytes / 1e9).toFixed(1) + ' GB';
+    return Math.round(bytes / 1e6) + ' MB';
+  }
+
+  // Ask the hub for JSON; an error answer becomes a thrown Error carrying
+  // the hub's own explanation ("Type at least 3 letters to search").
+  function askHub(url, options) {
+    return fetch(url, options).then(r => r.json().then(answer => {
+      if (!r.ok) throw new Error(answer.detail || ('hub said ' + r.status));
+      return answer;
+    }));
+  }
+
+  function setStatus(text, problem) {
+    getStatusEl.textContent = text;
+    getStatusEl.classList.toggle('problem', Boolean(problem));
+  }
+
+
+  // ── get models: what's already here ──
+
+  // Lemonade's downloaded checkpoints, lowercased: "owner/repo:variant" or
+  // "owner/repo:file.gguf". Lemonade knows files, not names, so the ticks
+  // compare these.
+  let haveCheckpoints = [];
+
+  function loadDownloaded() {
+    return askHub('/lemonade/downloaded')
+      .then(answer => {
+        haveCheckpoints = answer.checkpoints.map(c => c.toLowerCase());
+      })
+      .catch(() => { haveCheckpoints = []; });
+  }
+
+  // Some variant of this repository is here.
+  function haveRepo(repoId) {
+    const start = repoId.toLowerCase() + ':';
+    return haveCheckpoints.some(c => c.startsWith(start));
+  }
+
+  // This variant is here, by its name or by its file.
+  function haveVariant(repoId, variant) {
+    const repo = repoId.toLowerCase() + ':';
+    return haveCheckpoints.includes(repo + variant.name.toLowerCase())
+        || haveCheckpoints.includes(repo + variant.primary_file.toLowerCase());
+  }
+
+
+  // ── get models: searching ──
+
+  let source = 'huggingface';
+
+  // Searches are numbered, so a slow answer to an older search can't
+  // replace the answer to a newer one.
+  let searchNumber = 0;
+  let searchTimer  = null;
+
+  // An empty box searches "gguf", which lists the most downloaded models.
+  const POPULAR_QUERY = 'gguf';
+  const TYPING_PAUSE  = 500;   // ms after the last key before searching
+
+  function runSearch() {
+    const typed = searchEl.value.trim();
+    const query = typed === '' ? POPULAR_QUERY : typed;
+
+    if (query.length < 3) {
+      setStatus('Type at least 3 letters.');
+      return;
+    }
+
+    searchNumber = searchNumber + 1;
+    const mine   = searchNumber;
+    const where  = source === 'huggingface' ? 'Hugging Face' : 'ModelScope';
+
+    setStatus('Searching ' + where + '…');
+
+    askHub('/lemonade/search?source=' + source + '&query=' + encodeURIComponent(query))
+      .then(answer => {
+        if (mine !== searchNumber) return;
+
+        drawResults(answer.results);
+
+        if (answer.results.length === 0) {
+          setStatus('Nothing on ' + where + ' matches "' + query + '".');
+        } else if (typed === '') {
+          setStatus('The ' + answer.results.length + ' most downloaded GGUF models on '
+                    + where + '. Type to search; click a model for its versions.');
+        } else {
+          setStatus(answer.results.length + ' models on ' + where
+                    + ', most downloaded first. Click one for its versions.');
+        }
+      })
+      .catch(problem => {
+        if (mine !== searchNumber) return;
+        setStatus(problem.message, true);
+      });
+  }
+
+  searchEl.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, TYPING_PAUSE);
+  });
+
+  // Enter searches at once.
+  searchEl.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      clearTimeout(searchTimer);
+      runSearch();
+    }
+  });
+
+  function chooseSource(chosen) {
+    source = chosen;
+    sourceHfEl.classList.toggle('chosen', chosen === 'huggingface');
+    sourceMsEl.classList.toggle('chosen', chosen === 'modelscope');
+    runSearch();
+  }
+
+  sourceHfEl.addEventListener('click', () => chooseSource('huggingface'));
+  sourceMsEl.addEventListener('click', () => chooseSource('modelscope'));
+
+  // First time on Get models: show the popular list. After that, keep
+  // whatever the owner was looking at.
+  let getOpened = false;
+
+  function openGetModels() {
+    if (getOpened) return;
+    getOpened = true;
+    loadDownloaded().then(runSearch);
+    searchEl.focus();
+  }
+
+
+  // ── get models: drawing ──
+
+  function drawResults(results) {
+    resultsEl.innerHTML = '';
+    for (const repo of results) {
+      resultsEl.appendChild(drawRepo(repo));
+    }
+  }
+
+  // One repository: a line with its name and facts; clicking it opens
+  // (or closes) its versions underneath.
+  function drawRepo(repo) {
+    const box = document.createElement('div');
+    box.className = 'repo';
+
+    const line = document.createElement('div');
+    line.className = 'repo-line';
+
+    const slash = repo.repository_id.indexOf('/');
+    const name  = document.createElement('span');
+    name.className = 'repo-name';
+
+    const owner = document.createElement('span');
+    owner.className = 'repo-owner';
+    owner.textContent = repo.repository_id.slice(0, slash + 1);
+    name.appendChild(owner);
+    name.appendChild(document.createTextNode(repo.repository_id.slice(slash + 1)));
+    line.appendChild(name);
+
+    if (haveRepo(repo.repository_id)) {
+      const have = document.createElement('span');
+      have.className = 'have';
+      have.textContent = '✓ have one';
+      line.appendChild(have);
+    }
+
+    const facts = document.createElement('span');
+    facts.className = 'repo-facts';
+    facts.textContent = downloadsText(repo.downloads) + (repo.task ? ' · ' + repo.task : '');
+    line.appendChild(facts);
+
+    box.appendChild(line);
+
+    let versionsEl = null;
+
+    line.addEventListener('click', () => {
+      if (versionsEl) {
+        versionsEl.remove();
+        versionsEl = null;
+        return;
+      }
+      versionsEl = document.createElement('div');
+      versionsEl.className = 'versions';
+      versionsEl.textContent = 'Asking for its versions…';
+      box.appendChild(versionsEl);
+      loadVersions(repo.repository_id, versionsEl);
+    });
+
+    return box;
+  }
+
+  // A repository's versions, each with its size and a Download button;
+  // greyed out when it won't fit on Lemonade's model disk.
+  function loadVersions(repoId, versionsEl) {
+    askHub('/lemonade/variants?source=' + source + '&checkpoint=' + encodeURIComponent(repoId))
+      .then(details => {
+        versionsEl.innerHTML = '';
+
+        const free = document.createElement('div');
+        free.className = 'free';
+        free.textContent = sizeText(details.free_bytes) + ' free on the model disk';
+        versionsEl.appendChild(free);
+
+        if (details.variants.length === 0) {
+          const none = document.createElement('div');
+          none.className = 'free';
+          none.textContent = 'Lemonade finds no versions it can install here.';
+          versionsEl.appendChild(none);
+        }
+
+        for (const variant of details.variants) {
+          versionsEl.appendChild(drawVersion(repoId, variant, details.free_bytes));
+        }
+      })
+      .catch(problem => {
+        versionsEl.textContent = problem.message;
+      });
+  }
+
+  function drawVersion(repoId, variant, freeBytes) {
+    const row = document.createElement('div');
+    row.className = 'version';
+
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = variant.name;
+    row.appendChild(name);
+
+    const size = document.createElement('span');
+    size.className = 'size';
+    size.textContent = sizeText(variant.size_bytes);
+    row.appendChild(size);
+
+    const said = document.createElement('span');
+    said.className = 'said';
+
+    if (haveVariant(repoId, variant)) {
+      said.classList.add('have');
+      said.textContent = '✓ downloaded';
+    } else if (variant.size_bytes > freeBytes) {
+      row.classList.add('too-big');
+      said.textContent = "won't fit";
+    } else {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Download';
+      button.addEventListener('click', () => startDownload(repoId, variant, button, said));
+      row.appendChild(button);
+    }
+
+    row.appendChild(said);
+    return row;
+  }
+
+  // Ask the hub to start the download; Lemonade does the rest.
+  function startDownload(repoId, variant, button, said) {
+    button.disabled = true;
+    said.classList.remove('problem');
+    said.textContent = 'starting…';
+
+    const body = {checkpoint: repoId, source: source, variant: variant.name};
+
+    askHub('/lemonade/download', {
+      method:  'POST',
+      headers: {'Content-Type': 'application/json'},
+      body:    JSON.stringify(body),
+    })
+      .then(job => {
+        button.remove();
+        said.textContent = 'downloading as ' + job.model_name.replace(/^user\./, '');
+      })
+      .catch(problem => {
+        button.disabled = false;
+        said.classList.add('problem');
+        said.textContent = problem.message;
+      });
+  }
+
 
   // The hub raises this window when it's already open rather than opening
   // a new one, so ask again each time it comes forward: after a restart the
-  // hub may have a newer check.
-  window.addEventListener('focus', loadModels);
+  // hub may have a newer check, and downloads may have finished.
+  window.addEventListener('focus', () => {
+    loadModels();
+    loadDownloaded();
+  });
 
   loadModels();
 </script>

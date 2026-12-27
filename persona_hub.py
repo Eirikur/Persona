@@ -1923,6 +1923,15 @@ def lemonade_search(query: str, source: str = "huggingface"):
         raise lemonade_failed(problem)
 
 
+@app.get("/lemonade/downloaded")
+def lemonade_downloaded():
+    """The checkpoints of every model Lemonade already has, so the page can tick them."""
+    try:
+        return {"checkpoints": persona_lemonade_downloads.downloaded_checkpoints()}
+    except persona_lemonade_downloads.LemonadeError as problem:
+        raise lemonade_failed(problem)
+
+
 @app.get("/lemonade/variants")
 def lemonade_variants(checkpoint: str, source: str = "huggingface"):
     """
