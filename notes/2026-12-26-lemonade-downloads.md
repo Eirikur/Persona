@@ -70,6 +70,21 @@ browser to close all windows).
   3. Restarting Lemonade during a download (this unloads Hal's model).
   4. One chat message to a downloaded model (this swaps the loaded model).
 
+## Step 2 built (741715d): Get models view
+
+- The owner tried it on 2026-12-26 and **really likes the versions list
+  opening under a model**. Downloaded Inkling-2-Mini UD-Q8_K_XL (21.9 GB)
+  from it; it finished.
+
+## Later UI tweaks pass (owner's notes, once the functions are done)
+
+- The feedback text after Download ("downloading as …") is **too dim** to
+  read comfortably. The owner has no fix in mind yet.
+- Long model names **wrap**. Widening the window fixes that, but then
+  leaves a big empty column to the right of the Download buttons.
+- "downloading as …" never changes yet; step 3 should turn it into
+  progress and then "✓ downloaded".
+
 ## Next
 
 - Finish the tests above, each with the owner's OK.
