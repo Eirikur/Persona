@@ -336,7 +336,7 @@ WATCH_SECONDS = 5
 ACTIVE_STATES = ("downloading", "paused")
 
 
-def news(seen: dict, jobs: list[dict]) -> list[dict]:
+def news(seen: dict, jobs: list[dict], first_look: bool = False) -> list[dict]:
     """
     Compare Lemonade's download list with what was seen last time, and
     answer what happened since: one {"what", "model_name", "error"} for
@@ -346,6 +346,11 @@ def news(seen: dict, jobs: list[dict]) -> list[dict]:
     status "told" once a download's end has been reported, so a finished
     download still listed for its 30 seconds isn't reported again.
     A cancelled download is not news: the owner cancelled it.
+
+    A download tried again after it failed is followed afresh, so its
+    finish is news too. On the first_look after the hub starts, failed
+    downloads Lemonade is still keeping are marked told without being
+    reported: they were reported before the restart.
     """
     happened = []
     listed   = []
@@ -355,11 +360,16 @@ def news(seen: dict, jobs: list[dict]) -> list[dict]:
         status = job["status"]
         listed.append(job_id)
 
+        # Going (again, perhaps, after Try again): follow it.
+        if status in ACTIVE_STATES:
+            seen[job_id] = {"status": status, "model_name": job["model_name"]}
+            continue
+
         if seen.get(job_id, {}).get("status") == "told":
             continue
 
-        if status in ACTIVE_STATES:
-            seen[job_id] = {"status": status, "model_name": job["model_name"]}
+        if status == "error" and first_look:
+            seen[job_id] = {"status": "told", "model_name": job["model_name"]}
             continue
 
         if status == "completed":

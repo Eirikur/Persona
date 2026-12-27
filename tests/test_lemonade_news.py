@@ -123,6 +123,27 @@ def finished_while_hub_was_down_is_told():
     assert len(happened) == 1
 
 
+def try_again_after_failure_is_told():
+    """Failed, tried again, finished: the finish is news."""
+    seen = {}
+    downloads.news(seen, [job("downloading")])
+    downloads.news(seen, [job("error", error="network")])
+    downloads.news(seen, [job("downloading")])
+
+    happened = downloads.news(seen, [job("completed")])
+
+    assert len(happened) == 1
+    assert happened[0]["what"] == "finished"
+
+
+def old_failure_is_quiet_after_restart():
+    """A failure Lemonade still keeps when the hub starts was told before the restart."""
+    seen = {}
+
+    assert downloads.news(seen, [job("error", error="network")], first_look=True) == []
+    assert downloads.news(seen, [job("error", error="network")]) == []
+
+
 def listed_name_drops_user_prefix():
     """The Personas picker shows names without "user."."""
     assert downloads.listed_name("user.unsloth-test-GGUF-Q4_K_M") == "unsloth-test-GGUF-Q4_K_M"
@@ -139,6 +160,8 @@ TESTS = (
     failed_download_is_told_with_its_reason,
     cancelled_download_is_not_news,
     finished_while_hub_was_down_is_told,
+    try_again_after_failure_is_told,
+    old_failure_is_quiet_after_restart,
     listed_name_drops_user_prefix,
 )
 

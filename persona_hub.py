@@ -1242,16 +1242,19 @@ def watch_lemonade_downloads() -> None:
     the owner when one finishes or fails, whether or not the Models window
     is open. Quiet while Lemonade isn't answering.
     """
-    seen = {}
+    seen       = {}
+    first_look = True
 
     while True:
         time.sleep(persona_lemonade_downloads.WATCH_SECONDS)
 
         try:
             jobs     = persona_lemonade_downloads.downloads()
-            happened = persona_lemonade_downloads.news(seen, jobs)
+            happened = persona_lemonade_downloads.news(seen, jobs, first_look)
         except persona_lemonade_downloads.LemonadeError:
             continue
+
+        first_look = False
 
         for event in happened:
             lemonade_download_ended(event)
@@ -1272,16 +1275,20 @@ def lemonade_download_ended(event: dict) -> None:
             models.sort()
             save_list("lemonade", models)
 
-        emit("log", "Lemonade: finished downloading " + name)
-        say_summary("Lemonade finished downloading " + name + ".")
-        return
+        text = "Lemonade finished downloading " + name
+        print(text)
+        emit("log", text)
+    else:
+        text = "Lemonade couldn't download " + name
+        if event["error"]:
+            text = text + ": " + event["error"]
+        print(text)
+        emit("log", text, error=True)
 
-    text = "Lemonade couldn't download " + name
-    if event["error"]:
-        text = text + ": " + event["error"]
-
-    emit("log", text, error=True)
-    say_summary(text + ".")
+    # Wait for any reply in progress to finish, so System doesn't speak in
+    # the middle of a persona's answer (see reply_lock).
+    with reply_lock:
+        say_summary(text + ".")
 
 
 # ─── Held Voice Input ─────────────────────────────────────────────────────────

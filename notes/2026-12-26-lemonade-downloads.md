@@ -60,8 +60,11 @@ browser to close all windows).
 
 - Downloaded and kept: **Gemma 4 12B Q4_K_M** (7.2 GB, with vision + MTP),
   listed as `unsloth-gemma-4-12b-it-GGUF-Q4_K_M`.
-- Test models still to delete: `unsloth-Qwen3-0.6B-GGUF-Q4_0` and `-Q8_0`
-  (they are also on the saved Lemonade list now). Two built-in
+- Test models still to delete, with the owner's OK:
+  `unsloth-Qwen3-0.6B-GGUF-Q4_0`, `-Q8_0`,
+  `ggml-org-SmolVLM-256M-Instruct-GGUF-Q8_0` and `-F16`. They're also on the
+  saved Lemonade list, so take them off it too, or the next startup reports
+  them gone. Two built-in
   Qwen3-0.6B entries show as downloaded only because they share its file.
 - **Not tested yet:**
   1. Closing the windows *during* a download. The owner didn't get to it;
@@ -94,8 +97,18 @@ browser to close all windows).
 - **Checked headless through the real page:** Download, Pause, Resume,
   finish, and Cancel with the partial file deleted.
 - **Fixed on the way (own commit bf8f50b):** since 2bfc60a, the startup check
-  only announced new models when some had also gone. The next startup will
-  announce today's earlier downloads once.
+  only announced new models when some had also gone. (Today's earlier
+  downloads are already on the saved list, so nothing is announced again.)
+- **Review fixes (after 049ef36):**
+  - "Try again" after a failure is followed again, so its finish is
+    announced.
+  - Failures Lemonade still keeps aren't re-announced after a hub restart.
+  - System waits for any reply in progress (`reply_lock`) before speaking.
+  - Finishes are printed to hub.log.
+  - A failed button request keeps its message on screen.
+  - Checked: cancelling one version doesn't delete a vision file another
+    downloaded version shares (SmolVLM-256M, Q8_0 kept its mmproj).
+  - Tests: 10 of 10.
 
 ## Later UI tweaks pass (owner's notes, once the functions are done)
 

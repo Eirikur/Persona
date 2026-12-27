@@ -866,7 +866,13 @@
   function updateRow(row, job) {
     row.fill.style.width = percentDone(job) + '%';
 
-    if (!row.busy) {
+    // A button's request failed: keep its message until the download's
+    // state changes, so the next look doesn't wipe it.
+    if (row.problemText && job.status === row.status) {
+      row.how.classList.add('problem');
+      row.how.textContent = row.problemText;
+    } else if (!row.busy) {
+      row.problemText = '';
       row.how.textContent = howText(job);
       row.how.classList.toggle('problem', job.status === 'error');
       row.how.classList.toggle('done', job.status === 'completed');
@@ -900,13 +906,15 @@
       headers: {'Content-Type': 'application/json'},
       body:    JSON.stringify({job_id: jobId, action: action}),
     })
+      .then(() => {
+        row.status = '';   // rebuild the buttons on the next look
+      })
       .catch(problem => {
-        row.how.classList.add('problem');
-        row.how.textContent = problem.message;
+        row.problemText = problem.message;
+        for (const button of row.buttons.querySelectorAll('button')) button.disabled = false;
       })
       .finally(() => {
-        row.busy   = false;
-        row.status = '';   // rebuild the buttons on the next look
+        row.busy = false;
         pollDownloads();
       });
   }
