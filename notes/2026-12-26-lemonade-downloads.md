@@ -60,11 +60,16 @@ browser to close all windows).
 
 - Downloaded and kept: **Gemma 4 12B Q4_K_M** (7.2 GB, with vision + MTP),
   listed as `unsloth-gemma-4-12b-it-GGUF-Q4_K_M`.
-- Test models still to delete, with the owner's OK:
-  `unsloth-Qwen3-0.6B-GGUF-Q4_0`, `-Q8_0`,
-  `ggml-org-SmolVLM-256M-Instruct-GGUF-Q8_0` and `-F16`. They're also on the
-  saved Lemonade list, so take them off it too, or the next startup reports
-  them gone. Two built-in
+- Test models **deleted** (owner's OK, 2026-12-26): the two Qwen3-0.6B and
+  two SmolVLM-256M downloads, plus the built-in Qwen3-0.6B-GGUF / -HRX that
+  only showed as downloaded because they shared the test file. All taken off
+  the saved Lemonade list (backup: `lemonade.json.bak-2026-12-26`), which now
+  matches Lemonade's exactly.
+- Kept: Gemma 4 12B Q4_K_M, Inkling-2-Mini UD-Q8_K_XL (unsloth) and Q8_0
+  (ggml-org).
+- **Owner, on the finish announcement:** System's bubble bringing the chat
+  window forward is the right interface for now; no pop-up alert window
+  needed. Two built-in
   Qwen3-0.6B entries show as downloaded only because they share its file.
 - **Not tested yet:**
   1. Closing the windows *during* a download. The owner didn't get to it;
