@@ -468,6 +468,7 @@ async def startup_event():
 
     threading.Thread(target=check_providers, daemon=True).start()
     threading.Thread(target=load_local_model, daemon=True).start()
+    threading.Thread(target=watch_lemonade_downloads, daemon=True).start()
 
     # Warmup the active persona's LLM to avoid first-turn latency (e.g. Ollama loading)
     try:
@@ -1231,6 +1232,56 @@ def check_prices(provider: str, name: str, prices: dict, models_in_use: set) -> 
             spoken.append(text)
 
     return spoken
+
+
+# ─── Lemonade Downloads ───────────────────────────────────────────────────────
+
+def watch_lemonade_downloads() -> None:
+    """
+    Every few seconds, ask Lemonade how its downloads are going, and tell
+    the owner when one finishes or fails, whether or not the Models window
+    is open. Quiet while Lemonade isn't answering.
+    """
+    seen = {}
+
+    while True:
+        time.sleep(persona_lemonade_downloads.WATCH_SECONDS)
+
+        try:
+            jobs     = persona_lemonade_downloads.downloads()
+            happened = persona_lemonade_downloads.news(seen, jobs)
+        except persona_lemonade_downloads.LemonadeError:
+            continue
+
+        for event in happened:
+            lemonade_download_ended(event)
+
+
+def lemonade_download_ended(event: dict) -> None:
+    """
+    A download finished or failed. A finished model joins Lemonade's saved
+    model list at once, so it's in the Personas picker now and the next
+    startup check doesn't announce it as new. System says which.
+    """
+    name = persona_lemonade_downloads.listed_name(event["model_name"])
+
+    if event["what"] == "finished":
+        models = load_list("lemonade") or []
+        if name not in models:
+            models.append(name)
+            models.sort()
+            save_list("lemonade", models)
+
+        emit("log", "Lemonade: finished downloading " + name)
+        say_summary("Lemonade finished downloading " + name + ".")
+        return
+
+    text = "Lemonade couldn't download " + name
+    if event["error"]:
+        text = text + ": " + event["error"]
+
+    emit("log", text, error=True)
+    say_summary(text + ".")
 
 
 # ─── Held Voice Input ─────────────────────────────────────────────────────────

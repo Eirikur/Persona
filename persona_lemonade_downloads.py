@@ -324,3 +324,69 @@ def cancel(job_id: str) -> dict:
     ask_lemonade("POST", "/delete", QUICK_TIMEOUT, body={"model_name": model_name})
 
     return {"status": "cancelled", "model_name": model_name, "deleted": True}
+
+
+# ─── Watching ─────────────────────────────────────────────────────────────────
+
+# The hub asks Lemonade this often whether a download has finished, so it
+# can tell the owner even with the Models window closed. Lemonade lists a
+# finished download for only 30 seconds, so this must be well under that.
+WATCH_SECONDS = 5
+
+ACTIVE_STATES = ("downloading", "paused")
+
+
+def news(seen: dict, jobs: list[dict]) -> list[dict]:
+    """
+    Compare Lemonade's download list with what was seen last time, and
+    answer what happened since: one {"what", "model_name", "error"} for
+    each download that finished ("finished") or failed ("failed").
+
+    seen is kept between calls, by job id: {"status", "model_name"}, with
+    status "told" once a download's end has been reported, so a finished
+    download still listed for its 30 seconds isn't reported again.
+    A cancelled download is not news: the owner cancelled it.
+    """
+    happened = []
+    listed   = []
+
+    for job in jobs:
+        job_id = job["id"]
+        status = job["status"]
+        listed.append(job_id)
+
+        if seen.get(job_id, {}).get("status") == "told":
+            continue
+
+        if status in ACTIVE_STATES:
+            seen[job_id] = {"status": status, "model_name": job["model_name"]}
+            continue
+
+        if status == "completed":
+            happened.append({"what": "finished", "model_name": job["model_name"], "error": ""})
+        elif status == "error":
+            happened.append({"what": "failed", "model_name": job["model_name"],
+                             "error": job.get("error", "")})
+
+        seen[job_id] = {"status": "told", "model_name": job["model_name"]}
+
+    # A download that was going last time and isn't listed at all now
+    # finished, or was removed, between two looks: ask Lemonade which.
+    for job_id in list(seen.keys()):
+        if job_id in listed:
+            continue
+
+        was = seen.pop(job_id)
+        if was["status"] not in ACTIVE_STATES:
+            continue
+
+        info = model_info(was["model_name"])
+        if info is not None and info.get("downloaded"):
+            happened.append({"what": "finished", "model_name": was["model_name"], "error": ""})
+
+    return happened
+
+
+def listed_name(model_name: str) -> str:
+    """The name Lemonade's model list (and the Personas picker) shows: without "user."."""
+    return model_name.removeprefix(MODEL_NAME_PREFIX)

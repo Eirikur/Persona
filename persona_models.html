@@ -222,6 +222,73 @@
   .version .said.have    { color: var(--accent); }
 
 
+  /* ─── Get Models: Downloads Strip ──────────────────────────────────────── */
+
+  /* Every download Lemonade is keeping, at the top of Get models; hidden
+     when there are none. */
+  #downloads { margin-bottom: 12px; }
+  #downloads:empty { display: none; }
+
+  .download {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+    padding: 6px 14px;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    font-size: 13px;
+  }
+
+  .download .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-data);
+    color: var(--text-result);
+  }
+
+  .download .bar {
+    width: 140px;
+    height: 8px;
+    background: var(--bg);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .download .bar span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+
+  .download .how {
+    width: 15em;
+    color: var(--text-info);
+    white-space: nowrap;
+  }
+
+  .download .how.problem { color: #d08770; }
+  .download .how.done    { color: var(--accent); }
+
+  .download button {
+    padding: 0 10px;
+    background: transparent;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    color: var(--accent);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .download button:hover    { background: var(--accent); color: var(--bg); }
+  .download button:disabled { opacity: 0.5; cursor: default; }
+
+
   /* ─── One Provider ─────────────────────────────────────────────────────── */
 
   details {
@@ -288,6 +355,7 @@
 <main id="providers"></main>
 
 <main id="get">
+  <div id="downloads"></div>
   <div class="search-row">
     <span class="switch" id="source-switch">
       <button id="source-hf" type="button" class="chosen">Hugging Face</button>
@@ -309,6 +377,7 @@
   const searchEl      = document.getElementById('search');
   const getStatusEl   = document.getElementById('get-status');
   const resultsEl     = document.getElementById('results');
+  const downloadsEl   = document.getElementById('downloads');
   const sourceHfEl    = document.getElementById('source-hf');
   const sourceMsEl    = document.getElementById('source-ms');
 
@@ -586,6 +655,7 @@
   let getOpened = false;
 
   function openGetModels() {
+    pollDownloads();
     if (getOpened) return;
     getOpened = true;
     loadDownloaded().then(runSearch);
@@ -717,6 +787,225 @@
     return row;
   }
 
+  // ── get models: the downloads strip ──
+
+  const POLL_EVERY = 2000;   // ms between looks at Lemonade's downloads
+
+  // One row per download, kept and updated in place by job id: redrawing
+  // every few seconds would swap a button out between mouse down and up.
+  const rowsById = {};
+
+  // Version lines that started a download, by model name, so they can
+  // follow it: {said, repoId, variant}.
+  const versionLines = {};
+
+  // 3.2 GB of 7.6 GB -> 42; before Lemonade knows the total, its own
+  // per-file percent.
+  function percentDone(job) {
+    if (job.total_download_size > 0) {
+      return Math.min(100, Math.round(100 * job.cumulative_bytes_downloaded
+                                          / job.total_download_size));
+    }
+    return Math.round(job.percent || 0);
+  }
+
+  function howText(job) {
+    const percent = percentDone(job);
+
+    if (job.status === 'downloading') {
+      if (job.total_download_size > 0) {
+        return sizeText(job.cumulative_bytes_downloaded) + ' of '
+             + sizeText(job.total_download_size) + ' · ' + percent + ' %';
+      }
+      return 'starting…';
+    }
+    if (job.status === 'paused')    return 'paused at ' + percent + ' %';
+    if (job.status === 'completed') return '✓ downloaded';
+    if (job.status === 'cancelled') return 'cancelled';
+    return job.error || 'failed';
+  }
+
+  // The buttons each state offers.
+  const BUTTONS = {
+    downloading: [['Pause', 'pause'], ['Cancel', 'cancel']],
+    paused:      [['Resume', 'resume'], ['Cancel', 'cancel']],
+    error:       [['Try again', 'resume'], ['Remove', 'remove']],
+    cancelled:   [['Remove', 'remove']],
+    completed:   [],
+  };
+
+  function makeRow(job) {
+    const row = document.createElement('div');
+    row.className = 'download';
+
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = job.model_name.replace(/^user\./, '');
+    name.title = name.textContent;
+
+    const bar  = document.createElement('span');
+    bar.className = 'bar';
+    const fill = document.createElement('span');
+    bar.appendChild(fill);
+
+    const how = document.createElement('span');
+    how.className = 'how';
+
+    const buttons = document.createElement('span');
+
+    row.appendChild(name);
+    row.appendChild(bar);
+    row.appendChild(how);
+    row.appendChild(buttons);
+
+    return {element: row, fill: fill, how: how, buttons: buttons, status: ''};
+  }
+
+  // Bring one row up to date; its buttons are only rebuilt when the
+  // download's state changes.
+  function updateRow(row, job) {
+    row.fill.style.width = percentDone(job) + '%';
+
+    if (!row.busy) {
+      row.how.textContent = howText(job);
+      row.how.classList.toggle('problem', job.status === 'error');
+      row.how.classList.toggle('done', job.status === 'completed');
+    }
+
+    if (job.status === row.status) return;
+    row.status = job.status;
+    row.busy   = false;
+
+    row.buttons.innerHTML = '';
+    for (const [label, action] of (BUTTONS[job.status] || [])) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () => controlDownload(row, job.id, action));
+      row.buttons.appendChild(button);
+      row.buttons.appendChild(document.createTextNode(' '));
+    }
+  }
+
+  // Pause, resume, cancel or remove, then look again at once.
+  function controlDownload(row, jobId, action) {
+    for (const button of row.buttons.querySelectorAll('button')) button.disabled = true;
+
+    row.busy = true;
+    row.how.classList.remove('problem');
+    row.how.textContent = action === 'cancel' ? 'cancelling…' : action + '…';
+
+    askHub('/lemonade/downloads/control', {
+      method:  'POST',
+      headers: {'Content-Type': 'application/json'},
+      body:    JSON.stringify({job_id: jobId, action: action}),
+    })
+      .catch(problem => {
+        row.how.classList.add('problem');
+        row.how.textContent = problem.message;
+      })
+      .finally(() => {
+        row.busy   = false;
+        row.status = '';   // rebuild the buttons on the next look
+        pollDownloads();
+      });
+  }
+
+  // A version line that started a download follows it.
+  function updateVersionLine(job) {
+    const line = versionLines[job.model_name];
+    if (!line) return;
+
+    line.said.classList.toggle('problem', job.status === 'error');
+    line.said.classList.toggle('have', job.status === 'completed');
+
+    if (job.status === 'downloading') {
+      line.said.textContent = 'downloading, ' + percentDone(job) + ' %';
+    } else {
+      line.said.textContent = howText(job);
+    }
+  }
+
+  function pollDownloads() {
+    askHub('/lemonade/downloads')
+      .then(jobs => {
+        const listed = [];
+
+        for (const job of jobs) {
+          if (job.type !== 'model') continue;
+          listed.push(job.id);
+
+          let row = rowsById[job.id];
+          if (!row) {
+            row = makeRow(job);
+            rowsById[job.id] = row;
+            downloadsEl.appendChild(row.element);
+          }
+
+          const finishedNow = job.status === 'completed' && row.status !== 'completed';
+          updateRow(row, job);
+          updateVersionLine(job);
+
+          if (finishedNow) loadDownloaded().then(redrawTicks);
+        }
+
+        // Lemonade drops a download from its list 30 seconds after it
+        // finishes, or when it's removed: drop its row too.
+        for (const jobId of Object.keys(rowsById)) {
+          if (!listed.includes(jobId)) {
+            rowsById[jobId].element.remove();
+            delete rowsById[jobId];
+            versionLineDropped(jobId.replace(/^model:/, ''));
+          }
+        }
+      })
+      .catch(() => {});   // Lemonade not answering: keep the last look
+  }
+
+  // A download left Lemonade's list: finished 30 seconds ago, or
+  // cancelled. Its version line says which, and offers Download again
+  // if it isn't here.
+  function versionLineDropped(modelName) {
+    const line = versionLines[modelName];
+    if (!line) return;
+    delete versionLines[modelName];
+
+    loadDownloaded().then(() => {
+      line.said.classList.remove('problem');
+
+      if (haveVariant(line.repoId, line.variant)) {
+        line.said.classList.add('have');
+        line.said.textContent = '✓ downloaded';
+        return;
+      }
+
+      line.said.classList.remove('have');
+      line.said.textContent = 'cancelled';
+      line.button.hidden   = false;
+      line.button.disabled = false;
+    });
+  }
+
+
+  // A finished download ticks its model in the search results too.
+  function redrawTicks() {
+    for (const line of resultsEl.querySelectorAll('.repo-line')) {
+      const repoId = line.querySelector('.repo-name').textContent;
+      if (haveRepo(repoId) && !line.querySelector('.have')) {
+        const have = document.createElement('span');
+        have.className = 'have';
+        have.textContent = '✓ have one';
+        line.insertBefore(have, line.querySelector('.repo-facts'));
+      }
+    }
+  }
+
+  // Look while Get models is showing and the window isn't hidden.
+  setInterval(() => {
+    if (currentView === 'get' && !document.hidden) pollDownloads();
+  }, POLL_EVERY);
+
+
   // Ask the hub to start the download; Lemonade does the rest.
   function startDownload(repoId, variant, button, said) {
     button.disabled = true;
@@ -731,8 +1020,10 @@
       body:    JSON.stringify(body),
     })
       .then(job => {
-        button.remove();
-        said.textContent = 'downloading as ' + job.model_name.replace(/^user\./, '');
+        button.hidden = true;
+        said.textContent = 'starting…';
+        versionLines[job.model_name] = {said: said, button: button, repoId: repoId, variant: variant};
+        pollDownloads();
       })
       .catch(problem => {
         button.disabled = false;

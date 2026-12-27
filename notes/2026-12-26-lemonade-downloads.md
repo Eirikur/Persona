@@ -60,7 +60,8 @@ browser to close all windows).
 
 - Downloaded and kept: **Gemma 4 12B Q4_K_M** (7.2 GB, with vision + MTP),
   listed as `unsloth-gemma-4-12b-it-GGUF-Q4_K_M`.
-- Test model still to delete: `unsloth-Qwen3-0.6B-GGUF-Q4_0`. Two built-in
+- Test models still to delete: `unsloth-Qwen3-0.6B-GGUF-Q4_0` and `-Q8_0`
+  (they are also on the saved Lemonade list now). Two built-in
   Qwen3-0.6B entries show as downloaded only because they share its file.
 - **Not tested yet:**
   1. Closing the windows *during* a download. The owner didn't get to it;
@@ -75,6 +76,26 @@ browser to close all windows).
 - The owner tried it on 2026-12-26 and **really likes the versions list
   opening under a model**. Downloaded Inkling-2-Mini UD-Q8_K_XL (21.9 GB)
   from it; it finished.
+
+## Step 3 built: downloads strip, watcher, announcement
+
+- **Page:** a downloads strip at the top of Get models, with a progress bar,
+  "3.2 GB of 7.6 GB · 42 %", and Pause / Resume / Cancel (Try again / Remove
+  for failed ones). It looks every 2 s while Get models is showing. Rows are
+  updated in place, so a click can't be lost to a redraw. The version line
+  that started a download follows it ("downloading, 42 %" → "✓ downloaded";
+  "cancelled" brings its Download button back).
+- **Hub:** `watch_lemonade_downloads` looks every 5 s
+  (`persona_lemonade_downloads.news()`, tests in
+  `tests/test_lemonade_news.py`, 8 of 8 pass). When a download finishes it
+  joins the saved Lemonade list (Personas picker; no "new" announcement next
+  startup), and System says "Lemonade finished downloading …". A failure is
+  announced with its reason. Cancels are not announced.
+- **Checked headless through the real page:** Download, Pause, Resume,
+  finish, and Cancel with the partial file deleted.
+- **Fixed on the way (own commit bf8f50b):** since 2bfc60a, the startup check
+  only announced new models when some had also gone. The next startup will
+  announce today's earlier downloads once.
 
 ## Later UI tweaks pass (owner's notes, once the functions are done)
 
