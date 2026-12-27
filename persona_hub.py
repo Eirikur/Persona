@@ -1067,10 +1067,10 @@ def check_providers() -> None:
                 + str(len(added)) + " new, " + str(len(gone)) + " gone")
         if added:
             text = text + "; new: " + ", ".join(added)
-        if gone:
-            text = text + "; gone: " + ", ".join(gone)
             spoken.append(announcement(name, added))
             shown.append(announcement_lines(name, added))
+        if gone:
+            text = text + "; gone: " + ", ".join(gone)
         print(text)
         emit("log", text, error=False)
 
