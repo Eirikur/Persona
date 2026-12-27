@@ -110,6 +110,21 @@ browser to close all windows).
     downloaded version shares (SmolVLM-256M, Q8_0 kept its mmproj).
   - Tests: 10 of 10.
 
+## Size facts in search results (owner's wish: size over popularity)
+
+- Each result shows "35 B params · 1 M context"; the download count is in
+  the hover tooltip only.
+- Parameters come from the **name** first ("35B" in Qwen4-35B-A3B, "256M";
+  not "A3B" or "E4B"). Hugging Face's count is the fallback, from one extra
+  call to its own model search with only the search text, Hugging Face only.
+  It reads one GGUF file per repository, sometimes the vision helper
+  (26.8 M for a 35B model), so counts under 0.5 B are ignored.
+- The context length comes from Hugging Face only, so ModelScope rows show
+  parameters from the name.
+- **No "~GB at Q4" estimate:** tried and dropped. Qwen4-35B's Q4 files are
+  35–36 GB, where 35 B would suggest 21. Exact sizes are in the versions
+  list.
+
 ## Later UI tweaks pass (owner's notes, once the functions are done)
 
 - The feedback text after Download ("downloading as …") is **too dim** to

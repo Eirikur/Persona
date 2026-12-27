@@ -526,6 +526,39 @@
     return count + ' downloads';
   }
 
+  // 35000000000 -> "35 B"; 600000000 -> "0.6 B"; 256000000 -> "256 M"
+  function paramsText(count) {
+    if (count >= 10e9) return Math.round(count / 1e9) + ' B';
+    if (count >= 1e9)  return (count / 1e9).toFixed(1).replace(/\.0$/, '') + ' B';
+    if (count >= 1e8)  return (count / 1e9).toFixed(1) + ' B';
+    return Math.round(count / 1e6) + ' M';
+  }
+
+  // 262144 -> "256 k"; 1048576 -> "1 M" (contexts are counted in 1024s)
+  function contextText(tokens) {
+    if (tokens >= 1048576) return (tokens / 1048576).toFixed(1).replace(/\.0$/, '') + ' M';
+    return Math.round(tokens / 1024) + ' k';
+  }
+
+  // "35 B params · 1 M context", as much as is known; the task when
+  // nothing is. No file size guessed from the parameters: Qwen4-35B's Q4
+  // files are 36 GB, where 35 B would suggest 21 (checked 2026-12-26).
+  function factsText(repo) {
+    const parts = [];
+
+    if (repo.params) {
+      parts.push(paramsText(repo.params) + ' params');
+    }
+    if (repo.context_length) {
+      parts.push(contextText(repo.context_length) + ' context');
+    }
+    if (parts.length === 0 && repo.task) {
+      parts.push(repo.task);
+    }
+
+    return parts.join(' · ');
+  }
+
   // 7123456789 -> "7.1 GB"; 1636172419072 -> "1.6 TB"
   function sizeText(bytes) {
     if (bytes >= 1e12) return (bytes / 1e12).toFixed(1) + ' TB';
@@ -699,9 +732,12 @@
       line.appendChild(have);
     }
 
+    // Size first: how big the model is and how much it can read at once.
+    // Popularity only on hover; exact file sizes are in its versions.
     const facts = document.createElement('span');
     facts.className = 'repo-facts';
-    facts.textContent = downloadsText(repo.downloads) + (repo.task ? ' · ' + repo.task : '');
+    facts.textContent = factsText(repo);
+    facts.title = downloadsText(repo.downloads) + (repo.task ? ' · ' + repo.task : '');
     line.appendChild(facts);
 
     box.appendChild(line);

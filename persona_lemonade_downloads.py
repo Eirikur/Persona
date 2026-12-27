@@ -14,6 +14,7 @@ Lemonade's API is documented in
 /usr/share/lemonade-server/resources/docs/api/lemonade.md
 """
 
+import re
 import time
 
 import httpx
@@ -29,6 +30,24 @@ SEARCH_MIN_CHARS = 3      # Lemonade refuses shorter searches
 SEARCH_TIMEOUT   = 30.0   # seconds; the registries can be slow
 QUICK_TIMEOUT    = 10.0   # seconds, for questions Lemonade answers itself
 CANCEL_WAIT      = 15     # seconds to wait for a cancelled download to stop
+
+# Hugging Face's own model search, asked only for what Lemonade's search
+# leaves out: each model's parameter count and context length.
+HF_MODELS_URL = "https://huggingface.co/api/models"
+
+# A model's size as its name gives it: "35B" in Qwen4-35B-A3B, "0.6B" in
+# Qwen3-0.6B, "120b" in gpt-oss-120b, "256M" in SmolVLM-256M. Not "3B" in
+# "A3B" or "4B" in "E4B": the number must not follow a letter or digit.
+NAME_SIZE_PATTERN = r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)([BbMm])(?![A-Za-z0-9])"
+
+NAME_SIZE_UNITS = {
+    "b": 1_000_000_000,
+    "m": 1_000_000,
+}
+
+# Hugging Face reads one GGUF file per repository, sometimes the small
+# vision helper (mmproj); a count below this is that, not the model.
+SMALLEST_BELIEVABLE_MODEL = 500_000_000
 
 # Names Persona registers its downloads under, e.g.
 # user.unsloth-Qwen3-0.6B-GGUF-Q4_K_M. "user." keeps them apart from
@@ -95,7 +114,71 @@ def search(query: str, source: str) -> dict:
         "limit":  SEARCH_LIMIT,
     }
 
-    return ask_lemonade("GET", "/registry/search", SEARCH_TIMEOUT, params=params)
+    answer = ask_lemonade("GET", "/registry/search", SEARCH_TIMEOUT, params=params)
+
+    if source == "huggingface":
+        add_gguf_facts(query, answer["results"])
+
+    # The size in the name beats Hugging Face's count, which can be a
+    # side file's (see add_gguf_facts).
+    for result in answer["results"]:
+        from_name = params_from_name(result["repository_id"])
+        if from_name:
+            result["params"] = from_name
+
+    return answer
+
+
+def params_from_name(repository_id: str) -> int:
+    """The parameter count a model's name states, e.g. 35000000000 for Qwen4-35B-A3B; 0 if it states none."""
+    found = re.search(NAME_SIZE_PATTERN, repository_id.split("/")[-1])
+    if found is None:
+        return 0
+
+    return int(float(found.group(1)) * NAME_SIZE_UNITS[found.group(2).lower()])
+
+
+def add_gguf_facts(query: str, results: list[dict]) -> None:
+    """
+    Add each result's parameter count ("params") and context length
+    ("context_length") where Hugging Face knows them, read from the
+    model's GGUF files. Hugging Face reads one file per repository, so its
+    count can be a side file's: search() prefers the size in the name. Lemonade's search doesn't pass these on, so this
+    asks Hugging Face's own model search the same question once, sending
+    only the search text. If it doesn't answer, the results simply go
+    without.
+    """
+    params = {
+        "search":   query,
+        "filter":   "gguf",
+        "sort":     "downloads",
+        "limit":    SEARCH_LIMIT,
+        "expand[]": "gguf",
+    }
+
+    try:
+        answer = httpx.get(HF_MODELS_URL, params=params, timeout=SEARCH_TIMEOUT)
+        models = answer.json()
+    except (httpx.HTTPError, ValueError):
+        return
+
+    if not isinstance(models, list):
+        return
+
+    facts = {}
+    for model in models:
+        gguf = model.get("gguf")
+        if isinstance(gguf, dict):
+            facts[model.get("id", "").lower()] = gguf
+
+    for result in results:
+        gguf = facts.get(result["repository_id"].lower())
+        if gguf is None:
+            continue
+        if gguf.get("total", 0) >= SMALLEST_BELIEVABLE_MODEL:
+            result["params"] = gguf["total"]
+        if gguf.get("context_length"):
+            result["context_length"] = gguf["context_length"]
 
 
 def variants(checkpoint: str, source: str) -> dict:
