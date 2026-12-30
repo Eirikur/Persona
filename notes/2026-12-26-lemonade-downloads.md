@@ -71,13 +71,30 @@ browser to close all windows).
   window forward is the right interface for now; no pop-up alert window
   needed. Two built-in
   Qwen3-0.6B entries show as downloaded only because they share its file.
-- **Not tested yet:**
-  1. Closing the windows *during* a download. The owner didn't get to it;
-     the download finished with the hub up the whole time.
-  2. Stopping `persona.target` during a download. It should be fine:
-     lemond is only "wanted" by the target, not part of it.
-  3. Restarting Lemonade during a download (this unloads Hal's model).
-  4. One chat message to a downloaded model (this swaps the loaded model).
+- **Live tests, 2026-12-30** (owner at the screen, Qwen4-35B-A3B Q8_0, 61 GB):
+  1. PASS: closing the Models window during a download. It kept going.
+  2. PASS: closing the chat window, which shut Persona down, during a
+     download. It kept going, and the progress bar was back and moving
+     after Persona was started again.
+  3. PROBLEM: restarting Lemonade during a download. Lemonade forgets the
+     download (its list comes back empty) and Persona announces nothing.
+     The partial file stays on disk, and clicking Download again resumes
+     from it.
+  4. PASS: Sal answered on a downloaded model (Lemonade, Gemma 4 12B
+     Q4_K_M); the bubble's info line named it.
+- **To look into after the tests:**
+  - Cancel took the paused download off the list but left the finished
+    first part (38 GB) on disk, where no window shows it.
+  - A download that vanishes from Lemonade's list should be announced.
+  - "show models" opened the Models window, but the owner saw no response;
+    it was behind the terminal. Did it open on top and get covered?
+  - Personas tab: the owner missed Apply twice. The unapplied-changes box
+    appears on picking another persona, not on leaving the tab.
+
+- **Owner's wish, 2026-12-30 (not built):** local providers should look
+  different in the Personas tab's provider list. First guess: name in bold
+  with "local" after it. Later, servers on other machines on the network
+  would be listed too, e.g. "Unsloth LAN TMA-1". Open to other looks.
 
 ## Step 2 built (741715d): Get models view
 
@@ -141,6 +158,7 @@ browser to close all windows).
 
 ## Next
 
-- Finish the tests above, each with the owner's OK.
-- Step 2: the search and versions views in the Models window.
-- Step 3: the downloads strip, the hub's watcher, System's announcement.
+- Steps 1-3 are built and the live tests are done (2026-12-30).
+- The fixes and the provider-list wish under "To look into" above.
+- The later UI tweaks, then a merge plan (this branch also carries
+  local-models, personas-tab and model-changes).
