@@ -631,8 +631,6 @@
     font-weight: 600;
   }
 
-  /* Apply sits under the fields, not pushed to the right like other
-     .test-btn buttons. Dim until something on the tab has changed. */
   /* The unapplied-changes box: centered over the page, the page dimmed. */
   #unapplied-box {
     margin: auto;
@@ -671,11 +669,22 @@
     color: var(--bg);
   }
 
+  /* Apply sits under the fields, not pushed to the right like other
+     .test-btn buttons. Dim until something on the tab has changed, then
+     filled in, so an edit that isn't applied yet is hard to miss. */
   #persona-apply { margin-left: 0; }
   #persona-apply:disabled {
     opacity: 0.4;
     cursor: default;
   }
+  #persona-apply:enabled {
+    background: var(--accent-sal);
+    border-color: var(--accent-sal);
+    color: var(--bg);
+  }
+
+  /* "Not applied yet: ..." beside the filled-in Apply button. */
+  #persona-apply-note.waiting { color: var(--accent-sal); }
 
   /* ── test panel ── */
   #panel-test {
@@ -875,7 +884,8 @@
       <span id="persona-apply-note" class="setting-note"></span>
     </div>
 
-    <!-- Asked when another persona is picked while an edit isn't applied.
+    <!-- Asked when another persona is picked, or another tab is clicked,
+         while an edit isn't applied.
          Each button says what it does (the browser's confirm() could only
          say OK or Cancel). Escape means Stay. -->
     <dialog id="unapplied-box">
@@ -1331,12 +1341,31 @@
       pendingErrorLine[name] = null;
     }
 
+    // The hub can switch tabs while the unapplied-changes box is open. Left
+    // open on a hidden panel, it would block the whole page unseen.
+    if (name !== 'personas') unappliedBox.close();
+
     if (name === 'settings') loadSettings();
     if (name === 'personas') loadPersonasTab();
   }
 
   tabs.forEach(tab => {
-    tab.addEventListener('click', () => showTab(tab.dataset.tab));
+    tab.addEventListener('click', () => {
+      const name = tab.dataset.tab;
+
+      // Leaving the Personas tab with an edit that isn't applied: ask first.
+      // Only for the owner's clicks; the hub's own showTab never waits.
+      const leaving = activeTabName() === 'personas' && name !== 'personas';
+      if (leaving && personaFieldsChanged()) {
+        askAboutUnapplied('Apply and leave', () => {
+          showPickedPersona();
+          showTab(name);
+        });
+        return;
+      }
+
+      showTab(name);
+    });
   });
 
   // ── trace panel: every SSE event, shown as a plain scrolling list ──
@@ -1615,9 +1644,20 @@
   }
 
 
-  // Apply is only lit when there is something to apply.
+  // Apply is only lit when there is something to apply, and then the note
+  // beside it says what the persona is still using.
   function updateApplyButton() {
-    personaApplyBtn.disabled = !personaFieldsChanged();
+    const changed = personaFieldsChanged();
+
+    personaApplyBtn.disabled = !changed;
+    personaApplyNote.classList.toggle('waiting', changed);
+
+    if (changed) {
+      const settings = personaSettings[pickedPersona];
+      personaApplyNote.textContent = 'Not applied yet: '
+        + personaDisplayName(pickedPersona) + ' still uses '
+        + settings.provider + ', ' + (settings.model || 'its default model') + '.';
+    }
   }
 
   // The picker: every persona, alike whether in the room or not (it picks
@@ -1873,7 +1913,7 @@
 
     // Picking someone else would drop an edit that wasn't applied: ask first.
     if (personaFieldsChanged()) {
-      askAboutUnapplied(el.dataset.persona);
+      askAboutUnapplied('Apply and switch', () => pickPersona(el.dataset.persona));
       return;
     }
 
@@ -1896,17 +1936,20 @@
   // ── the unapplied-changes box ──
   const unappliedBox      = document.getElementById('unapplied-box');
   const unappliedQuestion = document.getElementById('unapplied-question');
-  let   unappliedNext     = null;   // the persona the owner clicked
+  const unappliedApplyBtn = document.getElementById('unapplied-apply');
+  let   unappliedNext     = null;   // a function: what the owner clicked to do
 
-  // Ask what to do with the picked persona's edit before showing nextName.
-  function askAboutUnapplied(nextName) {
-    unappliedNext = nextName;
+  // Ask what to do with the picked persona's edit before going on to
+  // nextStep, a function that shows the other persona or the other tab.
+  function askAboutUnapplied(applyLabel, nextStep) {
+    unappliedNext = nextStep;
+    unappliedApplyBtn.textContent = applyLabel;
     unappliedQuestion.textContent = personaDisplayName(pickedPersona)
       + "'s changes are not applied.";
     unappliedBox.showModal();
   }
 
-  document.getElementById('unapplied-apply').addEventListener('click', () => {
+  unappliedApplyBtn.addEventListener('click', () => {
     unappliedBox.close();
     applyPersonaFields().then(applied => {
       // Not applied (the note says why): stay, so nothing is lost.
@@ -1914,14 +1957,14 @@
 
       // Keep "Applied: ..." showing after the switch, so it's clear it worked.
       const note = personaApplyNote.textContent;
-      pickPersona(unappliedNext);
+      unappliedNext();
       personaApplyNote.textContent = note;
     });
   });
 
   document.getElementById('unapplied-drop').addEventListener('click', () => {
     unappliedBox.close();
-    pickPersona(unappliedNext);
+    unappliedNext();
   });
 
   // Stay, and Escape (which closes a dialog by itself): nothing changes.
