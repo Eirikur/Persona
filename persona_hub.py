@@ -385,7 +385,7 @@ event_loop:   asyncio.AbstractEventLoop | None = None
 
 @app.on_event("startup")
 async def startup_event():
-    """Initialize the event loop and warm up the active LLM to reduce first-turn latency."""
+    """Keep the event loop, restore alerts and timers, and start the background work."""
     global event_loop
     event_loop = asyncio.get_running_loop()
 
@@ -406,22 +406,12 @@ async def startup_event():
 
     threading.Thread(target=check_providers, daemon=True).start()
 
-    # Warmup the active persona's LLM to avoid first-turn latency (e.g. Ollama loading)
-    try:
-        active_name = state.active_persona
-        persona = state.personas.get(active_name)
-        if persona:
-            print(f"Warming up LLM for {active_name} ({persona.provider})...")
-            async with httpx.AsyncClient() as client:
-                await client.post(f"{LLM_URL}/v1/chat/completions", timeout=60.0, json={
-                    "provider":      persona.provider,
-                    "model":         persona.model,
-                    "system_prompt": persona_prompt(active_name),
-                    "messages":      [{"role": "user", "content": "warmup"}],
-                })
-            print("LLM warmup complete.")
-    except Exception as e:
-        print(f"LLM warmup failed: {e}")
+    # No LLM warmup here. It used to send the active persona's model the
+    # word "warmup" and wait for the reply, and some models answered with
+    # thousands of tokens: the chat window waited 20-60 s, and the owner's
+    # first question queued behind the rest of the reply. A model that
+    # isn't loaded yet loads on the first question, or in the background
+    # where Persona does that. See notes/2027-01-01-startup-latency.md.
 
 
 def emit(event_type: str, text: str, **extra) -> None:
